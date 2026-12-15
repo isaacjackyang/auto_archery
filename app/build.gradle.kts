@@ -15,8 +15,8 @@ android {
         applicationId = "com.autoarchery.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = 5
+        versionName = "0.5.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -65,6 +65,7 @@ kapt {
 }
 
 dependencies {
+    testImplementation("org.apache.pdfbox:pdfbox:3.0.5")
     testImplementation("org.robolectric:robolectric:4.16.1")
     testImplementation(libs.androidx.compose.ui.test.junit4)
     testImplementation("junit:junit:4.13.2")

@@ -36,6 +36,9 @@ data class SessionSetupInput(
     val arrowsPerEnd: Int,
     val targetFaceCode: String,
     val trainingGoal: String,
+    val location: String = "",
+    val tags: String = "",
+    val conditions: String = "",
 )
 
 data class SessionBundle(
@@ -112,14 +115,14 @@ class SessionRepository(
             ends = ends,
             arrowsByEnd = arrowsByEnd,
             notes = coachNoteDao.getForSession(sessionId),
-            comparisonSession = trainingSessionDao.getPreviousForAthlete(session.athleteId, session.id),
+            comparisonSession = trainingSessionDao.comparison(session.athleteId, session.distanceM, session.targetFaceCode, session.startedAt),
         )
     }
 
     suspend fun createSession(input: SessionSetupInput): String = database.withTransaction {
         val now = System.currentTimeMillis()
         val sessionId = UUID.randomUUID().toString()
-        val previousSession = trainingSessionDao.getLatestForAthlete(input.athleteId)
+        val previousSession = trainingSessionDao.comparison(input.athleteId, input.distanceM, input.targetFaceCode, now)
         val session = TrainingSessionEntity(
             id = sessionId,
             athleteId = input.athleteId,
@@ -130,7 +133,11 @@ class SessionRepository(
             targetFaceCode = input.targetFaceCode,
             arrowsPerEnd = input.arrowsPerEnd,
             arrowDiameterMm = 5.5f,
-            trainingGoal = input.trainingGoal.ifBlank { null },
+            trainingGoal = input.trainingGoal.trim().ifBlank { null },
+            locationName = input.location.trim().ifBlank { null },
+            drillTagsJson = input.tags.split(",", "，","|").map { it.trim() }.filter { it.isNotEmpty() }
+                .distinct().joinToString("|").ifBlank { null },
+            environmentNote = input.conditions.trim().ifBlank { null },
             deviceModel = "${Build.MANUFACTURER} ${Build.MODEL}",
             cameraMode = "PENDING",
             comparisonBaselineSessionId = previousSession?.id,
@@ -433,6 +440,31 @@ class SessionRepository(
         )
         refreshEndAndSessionStats(sessionId)
         return@withTransaction true
+    }
+
+    suspend fun finish(id: String, endId: String): Boolean = database.withTransaction {
+        val bundle = getBundle(id) ?: return@withTransaction false
+        if (bundle.currentEnd.id != endId || !bundle.can(SessionCore.FINISH) || bundle.session.totalArrows == 0)
+            return@withTransaction false
+        val now = System.currentTimeMillis()
+        val hasEntries = bundle.arrows.isNotEmpty()
+        trainingEndDao.upsert(bundle.currentEnd.copy(
+            status = if (hasEntries) "COMPLETED" else "CLOSED_EMPTY",
+            completedAt = now, updatedAt = now))
+        trainingSessionDao.upsert(bundle.session.copy(endedAt = now, updatedAt = now,
+            totalEnds = bundle.ends.count { it.status == "COMPLETED" } + if (hasEntries) 1 else 0))
+        operationLogDao.insert(OperationLogEntity(id=UUID.randomUUID().toString(),sessionId=id,
+            operationType="FINISH",createdAt=now))
+        true
+    }
+
+    suspend fun addNote(session: String, end: String?, row: String?, message: String) = database.withTransaction {
+        require(message.isNotBlank() && trainingSessionDao.getById(session) != null)
+        require(end == null || trainingEndDao.getById(end)?.sessionId == session)
+        require(row == null || (end != null && arrowShotDao.getById(row)?.endId == end))
+        val now = System.currentTimeMillis()
+        coachNoteDao.upsert(CoachNoteEntity(UUID.randomUUID().toString(), session, end, row,
+            if (row != null) "ENTRY" else if (end != null) "END" else "SESSION", message.trim(), now, now))
     }
 
     private suspend fun refreshEndAndSessionStats(sessionId: String) {

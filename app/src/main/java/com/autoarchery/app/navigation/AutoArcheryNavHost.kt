@@ -37,8 +37,21 @@ fun AutoArcheryNavHost(
             )
         }
 
+        composable("history") {
+            com.autoarchery.app.ui.metrics.HistoryScreen(
+                back = { navController.popBackStack() },
+                detail = { navController.navigate(AppDestination.SessionMetrics.route(it)) },
+                resume = { id ->
+                    navController.navigate(AppDestination.LiveSession.route(id)) {
+                        popUpTo(navController.graph.startDestinationId) { inclusive = true }
+                    }
+                }
+            )
+        }
         composable(AppDestination.Settings.routePattern) {
             SettingsRoute(
+                history = {navController.navigate("history")},
+                detail = {navController.navigate(AppDestination.SessionMetrics.route(it))},
                 onNavigateBack = { navController.popBackStack() },
             )
         }

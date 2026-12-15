@@ -149,6 +149,8 @@ fun LiveSessionRoute(
         onSetupArrowsPerEndChanged = viewModel::updateSetupArrowsPerEnd,
         onSetupTargetFaceChanged = viewModel::updateSetupTargetFace,
         onTrainingGoalChanged = viewModel::updateTrainingGoal,
+        onMetadata = viewModel::updateMetadata,
+        onFinish = { viewModel.finish(onOpenMetrics) },
         onCreateSession = viewModel::createSession,
     )
 }
@@ -184,6 +186,7 @@ private fun LiveSessionScreen(
     onCameraProfileResolved: (com.autoarchery.app.vision.ResolvedCameraProfile) -> Unit,
     onCalibrationDetected: (com.autoarchery.app.vision.TargetCalibrationResult) -> Unit,
     onShotDetected: (com.autoarchery.app.vision.DetectedShotResult) -> Unit,
+    onFinish: () -> Unit,
     onOpenSessionSetup: () -> Unit,
     onDismissSessionSetup: () -> Unit,
     onSetupAthleteChanged: (String) -> Unit,
@@ -191,6 +194,7 @@ private fun LiveSessionScreen(
     onSetupArrowsPerEndChanged: (Int) -> Unit,
     onSetupTargetFaceChanged: (String) -> Unit,
     onTrainingGoalChanged: (String) -> Unit,
+    onMetadata: (SessionSetupUi) -> Unit,
     onCreateSession: () -> Unit,
 ) {
     var discardAdjustment by rememberSaveable { mutableStateOf(false) }
@@ -209,6 +213,14 @@ private fun LiveSessionScreen(
     val configuration = LocalConfiguration.current
     val useDialogForSessionSetup = configuration.screenWidthDp > configuration.screenHeightDp
 
+    var finish by rememberSaveable(uiState.sessionId) { mutableStateOf(false) }
+    if (finish) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { finish = false },
+        title = { Text(stringResource(R.string.end_session)) },
+        text = { Text(stringResource(R.string.finish_message)) },
+        confirmButton = { Button(onClick = { finish = false; onFinish() }) { Text(stringResource(R.string.end_session)) } },
+        dismissButton = { OutlinedButton(onClick = {finish = false}) { Text(stringResource(R.string.cancel)) } },
+    )
     var earlyClose by rememberSaveable(uiState.endId) { mutableStateOf(false) }
     val closeEnd: () -> Unit = {
         if (uiState.shots.size in (1 until uiState.arrowsPerEnd) && uiState.pendingCount == 0) earlyClose = true
@@ -277,7 +289,13 @@ private fun LiveSessionScreen(
         ) {
             val wideLayout = maxWidth >= 840.dp && configuration.fontScale <= 1.3f
 
-            if (wideLayout) {
+            if (uiState.finished) {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(stringResource(R.string.review_finished),style=MaterialTheme.typography.titleLarge)
+                    Button(onClick={uiState.sessionId?.let(onOpenMetrics)}) { Text(stringResource(R.string.open_metrics)) }
+                    OutlinedButton(onClick=onOpenSessionSetup) { Text(stringResource(R.string.new_session)) }
+                }
+            } else if (wideLayout) {
                 Row(
                     modifier = Modifier.fillMaxSize(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -308,6 +326,7 @@ private fun LiveSessionScreen(
                         onManualAdd = onManualAdd,
                         onDeleteLast = onDeleteLast,
                         onReanalyze = onReanalyze,
+                        onFinish = { finish = true },
                         onRejectSelected = onRejectSelected,
                         onConfirmEnd = closeEnd,
                         isWideLayout = true,
@@ -345,6 +364,7 @@ private fun LiveSessionScreen(
                         onManualAdd = onManualAdd,
                         onDeleteLast = onDeleteLast,
                         onReanalyze = onReanalyze,
+                        onFinish = { finish = true },
                         onRejectSelected = onRejectSelected,
                         onConfirmEnd = closeEnd,
                         isWideLayout = false,
@@ -478,7 +498,8 @@ private fun LiveSessionScreen(
                         onArrowsPerEndSelected = onSetupArrowsPerEndChanged,
                         onTargetFaceSelected = onSetupTargetFaceChanged,
                         onTrainingGoalChanged = onTrainingGoalChanged,
-                        onCreateSession = onCreateSession,
+                        onMetadata = onMetadata,
+                    onCreateSession = onCreateSession,
                     )
                 }
             }
@@ -495,6 +516,7 @@ private fun LiveSessionScreen(
                     onArrowsPerEndSelected = onSetupArrowsPerEndChanged,
                     onTargetFaceSelected = onSetupTargetFaceChanged,
                     onTrainingGoalChanged = onTrainingGoalChanged,
+                    onMetadata = onMetadata,
                     onCreateSession = onCreateSession,
                 )
             }
@@ -795,6 +817,7 @@ private fun TargetFrameOverlay() {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TargetReviewPanel(
+    onFinish: () -> Unit,
     uiState: LiveSessionUiState,
     onSelectShot: (String) -> Unit,
     onAdjustSelected: () -> Unit,
@@ -935,6 +958,10 @@ private fun TargetReviewPanel(
             }
         }
 
+        if (uiState.confirmedTotal > 0 && !uiState.finished) {
+            OutlinedButton(onClick = onFinish, enabled = !uiState.isLoading && uiState.pendingCount == 0,
+                modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.end_session)) }
+        }
         uiState.endSummary?.let { endSummary ->
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -951,7 +978,7 @@ private fun TargetReviewPanel(
 }
 
 @Composable
-private fun DigitalTargetCard(
+internal fun DigitalTargetCard(
     markers: List<ShotMarkerUi>,
     selectedShotId: String?,
     targetFaceCode: String,
@@ -1346,6 +1373,7 @@ private fun SessionSetupSheet(
     onArrowsPerEndSelected: (Int) -> Unit,
     onTargetFaceSelected: (String) -> Unit,
     onTrainingGoalChanged: (String) -> Unit,
+    onMetadata: (SessionSetupUi) -> Unit,
     onCreateSession: () -> Unit,
 ) {
     val setupChipColors = FilterChipDefaults.filterChipColors(
@@ -1418,6 +1446,9 @@ private fun SessionSetupSheet(
             modifier = Modifier.fillMaxWidth(),
             label = { Text(stringResource(R.string.training_goal_hint)) },
         )
+        OutlinedTextField(setup.location, { onMetadata(setup.copy(location = it)) }, label = {Text(stringResource(R.string.location_name))}, modifier=Modifier.fillMaxWidth())
+        OutlinedTextField(setup.tags, { onMetadata(setup.copy(tags = it)) }, label = {Text(stringResource(R.string.drill_tags))}, modifier=Modifier.fillMaxWidth())
+        OutlinedTextField(setup.conditions, { onMetadata(setup.copy(conditions = it)) }, label = {Text(stringResource(R.string.conditions))}, modifier=Modifier.fillMaxWidth())
         Button(onClick = onCreateSession, enabled = setup.canCreate, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.create_session))
         }

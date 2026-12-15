@@ -43,12 +43,13 @@ fun MetricsRoute(
         viewModel.bindSession(sessionId)
     }
 
-    MetricsScreen(uiState = uiState, onBackToLive = onBackToLive)
+    MetricsScreen(uiState = uiState, onBackToLive = onBackToLive, addNote = viewModel::addNote)
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun MetricsScreen(
+    addNote: (String?,String?,String) -> Unit,
     uiState: MetricsUiState,
     onBackToLive: () -> Unit,
 ) {
@@ -66,7 +67,7 @@ private fun MetricsScreen(
                 },
                 actions = {
                     TextButton(onClick = onBackToLive) {
-                        Text(stringResource(R.string.back_to_live))
+                        Text(stringResource(R.string.back))
                     }
                 },
             )
@@ -98,6 +99,8 @@ private fun MetricsScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(uiState.sessionTitle.ifBlank { stringResource(R.string.loading) }, fontWeight = FontWeight.Bold)
+                        uiState.snapshot?.session?.locationName?.let { Text(stringResource(R.string.location_label,it)) }
+                        uiState.snapshot?.session?.environmentNote?.let { Text(it) }
                         if (uiState.trainingGoal.isNotBlank()) {
                             Text("${stringResource(R.string.training_goal)}: ${uiState.trainingGoal}")
                         }
@@ -114,6 +117,10 @@ private fun MetricsScreen(
                 }
             }
 
+            uiState.snapshot?.let { data ->
+                item { ScoreCharts(data) }
+                item { ReportActions(data) }
+            }
             item {
                 Card(colors = CardDefaults.cardColors(containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow)) {
                     androidx.compose.foundation.layout.Column(
@@ -122,6 +129,11 @@ private fun MetricsScreen(
                     ) {
                         Text(stringResource(R.string.comparison), fontWeight = FontWeight.Bold)
                         Text(uiState.comparisonHeadline.ifBlank { stringResource(R.string.loading) })
+                        uiState.snapshot?.let { snap ->
+                            snap.comparisonSession?.let { baseline ->
+                                Text(stringResource(R.string.compare_counts,snap.session.totalArrows,baseline.totalArrows))
+                            }
+                        }
                         Text(uiState.comparisonDetails.ifBlank { stringResource(R.string.loading) })
                     }
                 }
@@ -174,20 +186,12 @@ private fun MetricsScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(stringResource(R.string.coach_notes), fontWeight = FontWeight.Bold)
+                        uiState.snapshot?.let { NoteEditor(it,addNote) }
                         uiState.notes.forEach { note -> Text(note) }
                     }
                 }
             }
 
-            item { Text(stringResource(R.string.metrics_guide)) }
-            item { Text(stringResource(R.string.export_unavailable)) }
-            item {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = {}, enabled = false) { Text(stringResource(R.string.export_png)) }
-                    OutlinedButton(onClick = {}, enabled = false) { Text(stringResource(R.string.export_pdf)) }
-                    OutlinedButton(onClick = {}, enabled = false) { Text(stringResource(R.string.export_csv)) }
-                }
-            }
         }
     }
 }

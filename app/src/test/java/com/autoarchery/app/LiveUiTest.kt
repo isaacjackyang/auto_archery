@@ -17,7 +17,9 @@ class LiveUiTest {
     private fun label(id: Int) = rule.activity.getString(id)
     private fun node(id: Int): SemanticsNodeInteraction {
         val text = label(id)
-        rule.waitUntil(15000) { rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+        try {
+            rule.waitUntil(15000) { rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+        } catch(e:Throwable) { println(rule.onRoot().printToString()); throw e }
         return rule.onAllNodesWithText(text).onFirst()
     }
 
@@ -37,5 +39,23 @@ class LiveUiTest {
         } } catch (e:Throwable) { println(rule.onRoot().printToString()); throw e }
         node(R.string.confirm_end).performScrollTo().assertIsDisplayed().performClick()
         node(R.string.early_close).assertExists()
+        node(R.string.cancel).performClick()
+        node(R.string.end_session).performScrollTo().assertIsDisplayed().performClick()
+        node(R.string.finish_message).assertExists()
+        rule.onAllNodes(hasText(label(R.string.end_session)) and hasClickAction()).onLast().performClick()
+        node(R.string.trend).performScrollTo().assertIsDisplayed()
+        node(R.string.history_map).performScrollTo().performClick()
+        node(R.string.summary_all).assertExists()
+        node(R.string.score_distribution).performScrollTo().performClick()
+        rule.onAllNodes(hasScrollToIndexAction()).onFirst().performScrollToNode(hasText("CSV"))
+        rule.onNodeWithText("CSV").assertIsEnabled()
+        node(R.string.back).performClick()
+        node(R.string.review_finished).assertExists()
+        node(R.string.open_settings).performClick()
+        node(R.string.add_athlete).assertExists()
+        node(R.string.all_records).assertIsDisplayed().performClick()
+        node(R.string.closed_only).performClick()
+        node(R.string.open_metrics).assertIsDisplayed().performClick()
+        node(R.string.trend).assertExists()
     }
 }

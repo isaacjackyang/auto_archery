@@ -1,5 +1,6 @@
 package com.autoarchery.app.ui.settings
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.LinearProgressIndicator
@@ -37,6 +38,8 @@ import com.autoarchery.app.R
 
 @Composable
 fun SettingsRoute(
+    history: () -> Unit,
+    detail: (String) -> Unit,
     onNavigateBack: () -> Unit,
     viewModel: SettingsViewModel = viewModel(),
 ) {
@@ -45,6 +48,7 @@ fun SettingsRoute(
     androidx.compose.runtime.LaunchedEffect(localeTag) { viewModel.refreshLanguage() }
 
     SettingsScreen(
+        history = history, detail = detail,
         uiState = uiState,
         onNavigateBack = onNavigateBack,
         onSelectLanguage = viewModel::selectLanguage,
@@ -62,6 +66,8 @@ fun SettingsRoute(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SettingsScreen(
+    history: () -> Unit,
+    detail: (String) -> Unit,
     uiState: SettingsUiState,
     onNavigateBack: () -> Unit,
     onSelectLanguage: (LanguageOptionUi) -> Unit,
@@ -79,6 +85,7 @@ private fun SettingsScreen(
             TopAppBar(
                 title = { Text(stringResource(R.string.settings_title)) },
                 actions = {
+                    TextButton(onClick=history) { Text(stringResource(R.string.all_records)) }
                     TextButton(onClick = onNavigateBack) {
                         Text(stringResource(R.string.close))
                     }
@@ -198,7 +205,7 @@ private fun SettingsScreen(
                             Text(stringResource(R.string.no_training_records))
                         } else {
                             uiState.recentSessions.forEach { session ->
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Column(Modifier.fillMaxWidth().clickable { detail(session.id) }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(session.title, fontWeight = FontWeight.SemiBold)
                                     Text(session.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Text(session.scoreSummary, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)

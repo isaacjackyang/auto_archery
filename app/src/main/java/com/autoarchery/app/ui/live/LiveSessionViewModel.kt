@@ -467,6 +467,26 @@ class LiveSessionViewModel(
         )
     }
 
+    fun updateMetadata(setup: SessionSetupUi) {
+        _uiState.value = _uiState.value.copy(sessionSetup = setup)
+    }
+
+    fun finish(onFinished: (String) -> Unit) {
+        val state = _uiState.value
+        val id = state.sessionId ?: return
+        val endId = state.endId ?: return
+        if (state.isLoading || state.finished) return
+        _uiState.value = state.copy(isPaused = true, isLoading = true)
+        launchAction {
+            if (sessionRepository.finish(id, endId)) {
+                _uiState.value = _uiState.value.copy(finished = true, isLoading = false, isRecognitionArmed = false)
+                onFinished(id)
+            } else {
+                _uiState.value = _uiState.value.copy(isLoading = false, errorMessage = getApplication<Application>().getString(R.string.round_blocked))
+            }
+        }
+    }
+
     fun createSession() {
         if (_uiState.value.isLoading) return
         val setup = _uiState.value.sessionSetup
@@ -482,6 +502,7 @@ class LiveSessionViewModel(
                     arrowsPerEnd = setup.selectedArrowsPerEnd,
                     targetFaceCode = setup.selectedTargetFace,
                     trainingGoal = setup.trainingGoal,
+                    location = setup.location, tags = setup.tags, conditions = setup.conditions,
                 ),
             )
             boundRouteSessionId = sessionId
@@ -613,6 +634,7 @@ class LiveSessionViewModel(
                     currentEndIndex = bundle.currentEnd.endIndex,
                     endId = bundle.currentEnd.id,
                     finished = session.endedAt != null,
+                    confirmedTotal = bundle.session.totalArrows,
                     totalEnds = endsCount,
                     currentArrowIndex = bundle.arrows.size + 1,
                     arrowsPerEnd = bundle.currentEnd.expectedArrowCount,

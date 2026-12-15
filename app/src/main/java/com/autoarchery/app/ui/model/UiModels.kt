@@ -38,6 +38,7 @@ data class LiveSessionUiState(
     val errorMessage: String?,
     val endId: String? = null,
     val finished: Boolean = false,
+    val confirmedTotal: Int = 0,
 ) {
     val blockInput: Boolean
         get() = finished || isPaused || isSessionSetupVisible || isAdjustSheetVisible || shots.size >= arrowsPerEnd
@@ -56,6 +57,9 @@ data class SessionSetupUi(
     val selectedTargetFace: String,
     val trainingGoal: String,
     val canCreate: Boolean,
+    val location: String = "",
+    val tags: String = "",
+    val conditions: String = "",
 )
 
 data class AthleteChoiceUi(

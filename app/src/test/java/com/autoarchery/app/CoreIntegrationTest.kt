@@ -132,4 +132,37 @@ class CoreIntegrationTest {
             } finally { migrated.close() }
         }
     }
+
+    @Test fun historyFinishNotesAndCsv() = runBlocking {
+        val id = repo.createSession(setup.copy(athleteName = "=A,Test",location="Indoor"))
+        val end = repo.getBundle(id)!!.currentEnd.id
+        assertFalse(repo.finish(id,end))
+        repo.recordDetectedShot(id,0f,0f,.5f,end,"first")
+        repo.recordDetectedShot(id,.2f,.3f,.5f,end,"second")
+        repo.updateShotStatus("first","CONFIRMED")
+        assertFalse(repo.finish(id,end))
+        val csv = java.io.ByteArrayOutputStream()
+        com.autoarchery.app.ui.metrics.SessionReport(repo.getSessionDetail(id)!!,true)
+            .write(com.autoarchery.app.ui.metrics.ExportFormat.CSV,csv)
+        val output = csv.toString("UTF-8")
+        assertEquals(2,output.trim().lines().size)
+        assertTrue(output.contains("'=A,Test"))
+        repo.deleteLastShot(id)
+        assertTrue(repo.finish(id,end))
+        assertFalse(repo.finish(id,end))
+        assertNull(repo.recordDetectedShot(id,0f,0f,.5f,end,"third"))
+        repo.addNote(id,end,"first","A")
+        repo.addNote(id,end,null,"B")
+        repo.addNote(id,null,null,"C")
+        val closed = repo.getSessionDetail(id)!!
+        assertNotNull(closed.session.endedAt)
+        assertEquals(3,closed.notes.size)
+        assertEquals(1,closed.session.totalEnds)
+        assertEquals("Indoor",closed.session.locationName)
+        val other = repo.createSession(setup.copy(distanceM=50))
+        db.trainingSessionDao().upsert(repo.getSession(other)!!.copy(startedAt=closed.session.startedAt+10))
+        val next = repo.createSession(setup)
+        db.trainingSessionDao().upsert(repo.getSession(next)!!.copy(startedAt=closed.session.startedAt+20))
+        assertEquals(id,repo.getSessionDetail(next)!!.comparisonSession?.id)
+    }
 }
