@@ -431,9 +431,7 @@ class LiveSessionViewModel(
     }
 
     fun closeSessionSetup() {
-        if (_uiState.value.sessionId != null) {
-            _uiState.value = _uiState.value.copy(isSessionSetupVisible = false)
-        }
+        _uiState.value = _uiState.value.copy(isSessionSetupVisible = false)
     }
 
     fun updateSetupAthlete(athleteId: String) {
@@ -470,10 +468,12 @@ class LiveSessionViewModel(
     }
 
     fun createSession() {
+        if (_uiState.value.isLoading) return
         val setup = _uiState.value.sessionSetup
         val athleteId = setup.selectedAthleteId ?: return
+        _uiState.value = _uiState.value.copy(isLoading = true)
         launchAction {
-            val athlete = athleteRepository.getById(athleteId) ?: return@launchAction
+            val athlete = requireNotNull(athleteRepository.getById(athleteId))
             val sessionId = sessionRepository.createSession(
                 SessionSetupInput(
                     athleteId = athlete.id,
@@ -485,7 +485,6 @@ class LiveSessionViewModel(
                 ),
             )
             boundRouteSessionId = sessionId
-            preferenceRepository.setDefaultAthlete(athlete.id)
             val calibrationState = if (isCameraReady) CalibrationState.NeedsCalibration else CalibrationState.NotReady
             _uiState.value = _uiState.value.copy(
                 isSessionSetupVisible = false,
@@ -505,7 +504,7 @@ class LiveSessionViewModel(
         }
     }
 
-    fun refreshLanguage() { refresh() }
+    fun refreshLanguage() { if (_uiState.value.sessionId != null || _uiState.value.isSessionSetupVisible) refresh() }
 
     private fun refresh(preselectedShotId: String? = _uiState.value.selectedShotId) {
         val ticket = ++requestNumber
@@ -515,8 +514,10 @@ class LiveSessionViewModel(
                 ensureSeedData()
 
                 val preference = preferenceRepository.getPreference()
-                val athletes = athleteRepository.getAll()
-                val selectedAthleteId = _uiState.value.sessionSetup.selectedAthleteId ?: preference.defaultAthleteId ?: athletes.firstOrNull()?.id
+                val athletes = athleteRepository.getAll().filter { it.status == "ACTIVE" }
+                val selectedAthleteId = _uiState.value.sessionSetup.selectedAthleteId?.takeIf { choice ->
+                    _uiState.value.isSessionSetupVisible && athletes.any { it.id == choice }
+                } ?: preference.defaultAthleteId?.takeIf { choice -> athletes.any { it.id == choice } } ?: athletes.firstOrNull()?.id
                 val session = if (boundRouteSessionId == ACTIVE_SESSION_ROUTE) {
                     sessionRepository.getLatestSession()
                 } else {

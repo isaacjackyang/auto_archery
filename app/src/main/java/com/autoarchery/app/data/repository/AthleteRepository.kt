@@ -39,6 +39,13 @@ class AthleteRepository(
         return athlete
     }
 
+    suspend fun rename(id: String, name: String): AthleteProfileEntity {
+        val athlete = requireNotNull(athleteDao.getById(id))
+        val updated = athlete.copy(displayName=name.trim(), updatedAt=System.currentTimeMillis())
+        athleteDao.upsert(updated)
+        return updated
+    }
+
     suspend fun setStatus(athleteId: String, status: String) {
         val athlete = athleteDao.getById(athleteId) ?: return
         athleteDao.upsert(

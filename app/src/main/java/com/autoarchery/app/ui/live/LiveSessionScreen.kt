@@ -2,10 +2,13 @@ package com.autoarchery.app.ui.live
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -239,7 +243,7 @@ private fun LiveSessionScreen(
                 title = if (uiState.sessionId == null) {
                     stringResource(R.string.new_session)
                 } else {
-                    "${uiState.athleteName} • ${uiState.sessionTitle}"
+                    uiState.sessionTitle
                 },
                 hasSession = uiState.sessionId != null,
                 onOpenSessionSetup = onOpenSessionSetup,
@@ -248,12 +252,14 @@ private fun LiveSessionScreen(
             )
             uiState.errorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             val hint = when {
+                uiState.finished -> R.string.complete_score
+                uiState.isPaused -> R.string.step_paused
                 uiState.shots.size >= uiState.arrowsPerEnd -> R.string.round_full
+                uiState.pendingCount > 0 -> R.string.step_review
                 uiState.sessionId == null -> R.string.step_create
                 uiState.calibrationState == CalibrationState.NotReady -> R.string.step_camera
+                uiState.targetFaceCode.endsWith("TRIPLE") -> R.string.manual_mode
                 uiState.calibrationState == CalibrationState.NeedsCalibration -> R.string.step_calibrate
-                uiState.isPaused -> R.string.step_paused
-                uiState.pendingCount > 0 || uiState.lowConfidenceCount > 0 -> R.string.step_review
                 !uiState.isRecognitionArmed -> R.string.step_arm
                 else -> R.string.step_wait
             }
@@ -284,7 +290,6 @@ private fun LiveSessionScreen(
                         onIncreaseDigitalZoom = onIncreaseDigitalZoom,
                         onDecreaseDigitalZoom = onDecreaseDigitalZoom,
                         onClearCurrentEnd = { destructiveAction = "clear" },
-                        onNextRound = closeEnd,
                         onZoomRatioApplied = onZoomRatioApplied,
                         onCameraReadyChanged = onCameraReadyChanged,
                         onCameraProfileResolved = onCameraProfileResolved,
@@ -322,7 +327,6 @@ private fun LiveSessionScreen(
                         onIncreaseDigitalZoom = onIncreaseDigitalZoom,
                         onDecreaseDigitalZoom = onDecreaseDigitalZoom,
                         onClearCurrentEnd = { destructiveAction = "clear" },
-                        onNextRound = closeEnd,
                         onZoomRatioApplied = onZoomRatioApplied,
                         onCameraReadyChanged = onCameraReadyChanged,
                         onCameraProfileResolved = onCameraProfileResolved,
@@ -349,7 +353,7 @@ private fun LiveSessionScreen(
                 }
             }
 
-            if (uiState.isLoading) {
+            if (uiState.isLoading && uiState.sessionId == null) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -383,10 +387,10 @@ private fun LiveSessionScreen(
                                 .verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Text(stringResource(R.string.adjust), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            Text(stringResource(if (uiState.adjustmentDraft.id.startsWith("draft-")) R.string.new_entry else R.string.adjust), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                             Text("${uiState.selectedShot.label}: ${uiState.selectedShot.scoreLabel}")
                             Text(uiState.selectedShot.detailLabel)
-                            Text(stringResource(R.string.adjust_drag_hint))
+                            Text(stringResource(R.string.manual_instruction))
                             Text(
                                 stringResource(
                                     R.string.adjust_coordinates,
@@ -417,13 +421,13 @@ private fun LiveSessionScreen(
                     }
                 } else {
                     Column(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Text(stringResource(R.string.adjust), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(stringResource(if (uiState.adjustmentDraft.id.startsWith("draft-")) R.string.new_entry else R.string.adjust), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                         Text("${uiState.selectedShot.label}: ${uiState.selectedShot.scoreLabel}")
                         Text(uiState.selectedShot.detailLabel)
-                        Text(stringResource(R.string.adjust_drag_hint))
+                        Text(stringResource(R.string.manual_instruction))
                         Text(
                             stringResource(
                                 R.string.adjust_coordinates,
@@ -437,7 +441,7 @@ private fun LiveSessionScreen(
                             targetFaceCode = uiState.targetFaceCode,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(260.dp),
+                                .height(230.dp),
                             adjustmentDraft = uiState.adjustmentDraft,
                             onUpdateAdjustmentPosition = onUpdateAdjustmentPosition,
                         )
@@ -467,7 +471,8 @@ private fun LiveSessionScreen(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 ) {
                     SessionSetupSheet(
-                        setup = uiState.sessionSetup,
+                        onSettings = { onDismissSessionSetup(); onOpenSettings() },
+                        setup = uiState.sessionSetup.copy(canCreate = !uiState.isLoading && uiState.sessionSetup.canCreate),
                         onAthleteSelected = onSetupAthleteChanged,
                         onDistanceSelected = onSetupDistanceChanged,
                         onArrowsPerEndSelected = onSetupArrowsPerEndChanged,
@@ -483,7 +488,8 @@ private fun LiveSessionScreen(
                 sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             ) {
                 SessionSetupSheet(
-                    setup = uiState.sessionSetup,
+                    onSettings = { onDismissSessionSetup(); onOpenSettings() },
+                    setup = uiState.sessionSetup.copy(canCreate = !uiState.isLoading && uiState.sessionSetup.canCreate),
                     onAthleteSelected = onSetupAthleteChanged,
                     onDistanceSelected = onSetupDistanceChanged,
                     onArrowsPerEndSelected = onSetupArrowsPerEndChanged,
@@ -558,13 +564,14 @@ private fun CompactHeaderAction(
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier
             .clip(MaterialTheme.shapes.small)
-            .clickable(onClick = onClick),
+            .clickable(onClick = onClick)
+            .heightIn(min = 44.dp),
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onPrimary,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
         )
     }
 }
@@ -579,7 +586,6 @@ private fun CameraPanel(
     onIncreaseDigitalZoom: () -> Unit,
     onDecreaseDigitalZoom: () -> Unit,
     onClearCurrentEnd: () -> Unit,
-    onNextRound: () -> Unit,
     onZoomRatioApplied: (Float) -> Unit,
     onCameraReadyChanged: (Boolean) -> Unit,
     onCameraProfileResolved: (com.autoarchery.app.vision.ResolvedCameraProfile) -> Unit,
@@ -596,11 +602,7 @@ private fun CameraPanel(
             modifier = (if (isWideLayout) Modifier.fillMaxSize() else Modifier.fillMaxWidth()).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                text = if (uiState.athleteName.isBlank()) stringResource(R.string.loading) else stringResource(R.string.current_athlete_label, uiState.athleteName),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
+            ScoreBoard(uiState)
             if (isWideLayout) {
                 Row(
                     modifier = Modifier.fillMaxSize(),
@@ -635,7 +637,6 @@ private fun CameraPanel(
                         onIncreaseDigitalZoom = onIncreaseDigitalZoom,
                         onDecreaseDigitalZoom = onDecreaseDigitalZoom,
                         onClearCurrentEnd = onClearCurrentEnd,
-                        onNextRound = onNextRound,
                         isWideLayout = true,
                         modifier = Modifier
                             .width(208.dp)
@@ -672,7 +673,6 @@ private fun CameraPanel(
                     onIncreaseDigitalZoom = onIncreaseDigitalZoom,
                     onDecreaseDigitalZoom = onDecreaseDigitalZoom,
                     onClearCurrentEnd = onClearCurrentEnd,
-                    onNextRound = onNextRound,
                     isWideLayout = false,
                 )
             }
@@ -690,182 +690,76 @@ private fun CameraControlColumn(
     onIncreaseDigitalZoom: () -> Unit,
     onDecreaseDigitalZoom: () -> Unit,
     onClearCurrentEnd: () -> Unit,
-    onNextRound: () -> Unit,
     isWideLayout: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val canSetRecognition = uiState.sessionId != null &&
-        uiState.calibrationState == CalibrationState.Calibrated &&
-        !uiState.isRecognitionArmed
-    val canAdjustZoom = uiState.sessionId != null && uiState.calibrationState != CalibrationState.NotReady
-    val canClearCurrentEnd = uiState.sessionId != null && uiState.shots.isNotEmpty()
-
-    if (isWideLayout) {
-        Column(
-            modifier = modifier
-                .padding(start = 16.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.Top),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                CameraStatusStrip(
-                    uiState = uiState,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                CameraActionStrip(
-                    canAdjustZoom = canAdjustZoom,
-                    canClearCurrentEnd = canClearCurrentEnd,
-                    canSetRecognition = canSetRecognition,
-                    hasSession = uiState.sessionId != null,
-                    onIncreaseDigitalZoom = onIncreaseDigitalZoom,
-                    onDecreaseDigitalZoom = onDecreaseDigitalZoom,
-                    onClearCurrentEnd = onClearCurrentEnd,
-                    onNextRound = onNextRound,
-                    onArmRecognition = onArmRecognition,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+    val ready = uiState.calibrationState == CalibrationState.Calibrated
+    val manual = uiState.targetFaceCode.endsWith("TRIPLE")
+    val full = uiState.shots.size >= uiState.arrowsPerEnd
+    val active = uiState.isRecognitionArmed
+    Column(
+        modifier = if (isWideLayout) modifier.verticalScroll(rememberScrollState()) else modifier,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(if (manual) stringResource(R.string.manual_mode) else if (uiState.calibrationState == CalibrationState.NotReady) stringResource(R.string.camera_not_ready) else
+            listOf(uiState.zoomLabel, uiState.calibrationLabel,
+                when {
+                    uiState.isPaused -> stringResource(R.string.hold_label)
+                    full -> stringResource(R.string.round_full)
+                    else -> uiState.recognitionLabel
+                }).joinToString("  ·  "), style = MaterialTheme.typography.bodyMedium)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!manual) {
+                Button(onClick = if (active) onTogglePaused else onArmRecognition,
+                    enabled = uiState.sessionId != null && ready && !full && !uiState.finished) {
+                    Text(stringResource(when {
+                        !active -> R.string.set_detection
+                        uiState.isPaused -> R.string.resume_auto
+                        else -> R.string.pause_auto
+                    }))
+                }
+                OutlinedButton(onClick = onResetCalibration, enabled = uiState.sessionId != null) {
+                    Text(stringResource(R.string.reset_view))
+                }
             }
-            DebugControlSection(
-                uiState = uiState,
-                onTogglePaused = onTogglePaused,
-                onResetCalibration = onResetCalibration,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp),
-            )
         }
-    } else {
-        Column(
-            modifier = modifier,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            CameraStatusStrip(
-                uiState = uiState,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            CameraActionStrip(
-                canAdjustZoom = canAdjustZoom,
-                canClearCurrentEnd = canClearCurrentEnd,
-                canSetRecognition = canSetRecognition,
-                hasSession = uiState.sessionId != null,
-                onIncreaseDigitalZoom = onIncreaseDigitalZoom,
-                onDecreaseDigitalZoom = onDecreaseDigitalZoom,
-                onClearCurrentEnd = onClearCurrentEnd,
-                onNextRound = onNextRound,
-                onArmRecognition = onArmRecognition,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            DebugControlSection(
-                uiState = uiState,
-                onTogglePaused = onTogglePaused,
-                onResetCalibration = onResetCalibration,
-            )
+        if (!manual && uiState.calibrationState != CalibrationState.NotReady) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onDecreaseDigitalZoom) { Text(stringResource(R.string.zoom_out_quarter)) }
+                OutlinedButton(onClick = onIncreaseDigitalZoom) { Text(stringResource(R.string.zoom_in_quarter)) }
+            }
+        }
+        if (uiState.shots.isNotEmpty() && !uiState.finished) {
+            androidx.compose.material3.TextButton(onClick = onClearCurrentEnd) {
+                Text(stringResource(R.string.clear_current_end), color = MaterialTheme.colorScheme.error)
+            }
         }
     }
 }
 
 @Composable
-private fun CameraActionStrip(
-    canAdjustZoom: Boolean,
-    canClearCurrentEnd: Boolean,
-    canSetRecognition: Boolean,
-    hasSession: Boolean,
-    onIncreaseDigitalZoom: () -> Unit,
-    onDecreaseDigitalZoom: () -> Unit,
-    onClearCurrentEnd: () -> Unit,
-    onNextRound: () -> Unit,
-    onArmRecognition: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        CompactFilledActionButton(
-            label = stringResource(R.string.zoom_in_quarter),
-            enabled = canAdjustZoom,
-            onClick = onIncreaseDigitalZoom,
-        )
-        CompactOutlinedActionButton(
-            label = stringResource(R.string.zoom_out_quarter),
-            enabled = canAdjustZoom,
-            onClick = onDecreaseDigitalZoom,
-        )
-        CompactOutlinedActionButton(
-            label = stringResource(R.string.clear_current_end),
-            enabled = canClearCurrentEnd,
-            onClick = onClearCurrentEnd,
-        )
-        CompactOutlinedActionButton(
-            label = stringResource(R.string.next_round),
-            enabled = hasSession,
-            onClick = onNextRound,
-        )
-        CompactFilledActionButton(
-            label = stringResource(R.string.set_detection),
-            enabled = canSetRecognition,
-            onClick = onArmRecognition,
-        )
-    }
-}
-
-@Composable
-private fun CameraStatusStrip(
-    uiState: LiveSessionUiState,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        CompactPillStat(uiState.zoomLabel)
-        CompactPillStat(stringResource(R.string.end_counter, uiState.currentEndIndex, uiState.totalEnds))
-        CompactPillStat(stringResource(R.string.arrow_counter, uiState.currentArrowIndex.coerceAtMost(uiState.arrowsPerEnd), uiState.arrowsPerEnd))
-        CompactPillStat("${stringResource(R.string.recognition_status)}: ${uiState.recognitionLabel}")
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun DebugControlSection(
-    uiState: LiveSessionUiState,
-    onTogglePaused: () -> Unit,
-    onResetCalibration: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Card(
-        modifier = modifier,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = stringResource(R.string.debug_tools),
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
-            CompactPillStat("${stringResource(R.string.calibration_status)}: ${uiState.calibrationLabel}")
-            CompactFilledActionButton(
-                label = if (uiState.isPaused) stringResource(R.string.resume_auto) else stringResource(R.string.pause_auto),
-                enabled = true,
-                onClick = onTogglePaused,
-            )
-            CompactOutlinedActionButton(
-                label = stringResource(R.string.recalibrate),
-                enabled = true,
-                onClick = onResetCalibration,
+private fun ScoreBoard(state: LiveSessionUiState) {
+    val approved = state.shots.filter { it.status == com.autoarchery.app.ui.model.ShotStatus.Confirmed ||
+        it.status == com.autoarchery.app.ui.model.ShotStatus.Edited }
+    Surface(color = MaterialTheme.colorScheme.primary, shape = RoundedCornerShape(18.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.new_round, state.currentEndIndex) + "    " +
+                state.shots.size + " / " + state.arrowsPerEnd, style = MaterialTheme.typography.titleMedium)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(R.string.live_score to approved.sumOf { it.scoreValue },
+                    R.string.review_total to state.pendingCount,
+                    R.string.review_score to state.shots.sumOf { it.scoreValue }).forEach { (label, value) ->
+                    Column(Modifier.weight(1f)) {
+                        Text(value.toString(), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                        Text(stringResource(label), style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+            androidx.compose.material3.LinearProgressIndicator(
+                progress = { approved.size.toFloat() / state.arrowsPerEnd },
+                color = MaterialTheme.colorScheme.onPrimary,
+                trackColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.24f),
+                modifier = Modifier.fillMaxWidth(),
             )
         }
     }
@@ -924,8 +818,19 @@ private fun TargetReviewPanel(
                 modifier = Modifier.padding(if (isWideLayout) 10.dp else 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Button(onClick = onManualAdd, enabled = uiState.sessionId != null && !uiState.finished &&
+                        uiState.shots.size < uiState.arrowsPerEnd) { Text(stringResource(R.string.manual_add)) }
+                    if (uiState.selectedShot != null && !uiState.finished && !uiState.isAdjustSheetVisible) {
+                        val pendingSelection = uiState.shots.any { it.id == uiState.selectedShotId &&
+                            (it.status == com.autoarchery.app.ui.model.ShotStatus.Pending || it.status == com.autoarchery.app.ui.model.ShotStatus.LowConfidence) }
+                        if (pendingSelection) Button(onClick = onConfirmSelected) { Text(stringResource(R.string.confirm_selected_shot)) }
+                        OutlinedButton(onClick = onAdjustSelected) { Text(stringResource(R.string.adjust)) }
+                    }
+                }
                 DigitalTargetCard(
                     markers = uiState.filteredMarkers,
+                    onMarker = onSelectShot,
                     selectedShotId = uiState.selectedShot?.id,
                     targetFaceCode = uiState.targetFaceCode,
                     modifier = Modifier
@@ -966,7 +871,7 @@ private fun TargetReviewPanel(
                 }
                 if (uiState.pendingCount > 0) {
                     Text(
-                        text = stringResource(R.string.pending_help_text),
+                        text = stringResource(R.string.review_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -981,7 +886,11 @@ private fun TargetReviewPanel(
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(stringResource(R.string.shot_list), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 if (uiState.filteredShots.isEmpty()) {
-                    Text(stringResource(if (uiState.isLoading) R.string.loading else R.string.no_match))
+                    Text(stringResource(when {
+                        uiState.isLoading -> R.string.loading
+                        uiState.shots.isEmpty() -> R.string.no_entries
+                        else -> R.string.no_match
+                    }))
                 } else {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
@@ -999,7 +908,7 @@ private fun TargetReviewPanel(
             }
         }
 
-        uiState.selectedShot?.let { selectedShot ->
+        uiState.selectedShot?.takeUnless { uiState.isAdjustSheetVisible }?.let { selectedShot ->
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(selectedShot.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -1008,54 +917,33 @@ private fun TargetReviewPanel(
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = onReplaySelected) { Text(stringResource(R.string.replay_tts)) }
                         OutlinedButton(onClick = onAdjustSelected) { Text(stringResource(R.string.adjust)) }
-                        Button(onClick = onConfirmSelected) { Text(stringResource(R.string.confirm_selected_shot)) }
+
                     }
                 }
             }
         }
 
-        var showTools by rememberSaveable { mutableStateOf(false) }
-        androidx.compose.material3.TextButton(onClick = { showTools = !showTools }) {
-            Text(stringResource(if (showTools) R.string.hide_tools else R.string.show_tools))
-        }
-        if (showTools) {
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-            FlowRow(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                CompactOutlinedActionButton(
-                    label = stringResource(R.string.manual_add),
-                    enabled = uiState.sessionId != null && uiState.shots.size < uiState.arrowsPerEnd,
-                    onClick = onManualAdd,
-                )
-                CompactOutlinedActionButton(
-                    label = stringResource(R.string.delete_last),
-                    enabled = uiState.sessionId != null,
-                    onClick = onDeleteLast,
-                )
-                CompactOutlinedActionButton(
-                    label = stringResource(R.string.reanalyze_selected),
-                    enabled = uiState.selectedShot != null,
-                    onClick = onReanalyze,
-                )
-                CompactOutlinedActionButton(
-                    label = stringResource(R.string.reject_entry),
-                    enabled = uiState.selectedShot != null,
-                    onClick = onRejectSelected,
-                )
+        if (uiState.shots.isNotEmpty() && !uiState.finished) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (uiState.selectedShot != null) {
+                    androidx.compose.material3.TextButton(onClick = onRejectSelected) {
+                        Text(stringResource(R.string.reject_entry), color = MaterialTheme.colorScheme.error)
+                    }
+                    androidx.compose.material3.TextButton(onClick = onReanalyze) { Text(stringResource(R.string.reanalyze_selected)) }
+                }
+                androidx.compose.material3.TextButton(onClick = onDeleteLast) { Text(stringResource(R.string.delete_last)) }
             }
         }
 
-        }
         uiState.endSummary?.let { endSummary ->
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(stringResource(R.string.end_summary), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(endSummary.summaryLine)
                     Text(endSummary.detailLine)
-                    Button(onClick = onConfirmEnd) { Text(stringResource(R.string.confirm_end)) }
+                    if (uiState.pendingCount > 0) Text(stringResource(R.string.review_warning))
+                    Button(onClick = onConfirmEnd, enabled = !uiState.finished && uiState.shots.isNotEmpty() && uiState.pendingCount == 0,
+                        modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.confirm_end)) }
                 }
             }
         }
@@ -1070,20 +958,29 @@ private fun DigitalTargetCard(
     modifier: Modifier = Modifier,
     scoreLine: String? = null,
     scoreValues: List<String> = emptyList(),
+    onMarker: ((String) -> Unit)? = null,
     adjustmentDraft: ShotAdjustmentUi? = null,
     onUpdateAdjustmentPosition: ((Float, Float) -> Unit)? = null,
 ) {
     var isScoreExpanded by rememberSaveable(scoreLine) { mutableStateOf(true) }
+    val latestDraft by rememberUpdatedState(adjustmentDraft)
     val canvasModifier = if (adjustmentDraft != null && onUpdateAdjustmentPosition != null) {
         Modifier
             .fillMaxSize()
+            .pointerInput(adjustmentDraft.id) {
+                detectTapGestures { pos ->
+                    val layout = targetLayout(size.width.toFloat(),size.height.toFloat())
+                    onUpdateAdjustmentPosition((pos.x-layout.center.x)/layout.scoringRadiusPx,
+                        (pos.y-layout.center.y)/layout.scoringRadiusPx)
+                }
+            }
             .pointerInput(adjustmentDraft.id) {
                 var currentX = adjustmentDraft.xNormalized
                 var currentY = adjustmentDraft.yNormalized
                 detectDragGestures(
                     onDragStart = {
-                        currentX = adjustmentDraft.xNormalized
-                        currentY = adjustmentDraft.yNormalized
+                        currentX = latestDraft?.xNormalized ?: currentX
+                        currentY = latestDraft?.yNormalized ?: currentY
                     },
                     onDrag = { change, dragAmount ->
                         change.consume()
@@ -1096,6 +993,14 @@ private fun DigitalTargetCard(
                     },
                 )
             }
+    } else if (onMarker != null) {
+        Modifier.fillMaxSize().pointerInput(markers) {
+            detectTapGestures { pos ->
+                val layout = targetLayout(size.width.toFloat(),size.height.toFloat())
+                fun distance(m: ShotMarkerUi) = (pos - layout.center - Offset(m.xNormalized, m.yNormalized) * layout.scoringRadiusPx).getDistance()
+                markers.minByOrNull(::distance)?.takeIf { distance(it) <= 24.dp.toPx() }?.let { onMarker(it.id) }
+            }
+        }
     } else {
         Modifier.fillMaxSize()
     }
@@ -1108,7 +1013,7 @@ private fun DigitalTargetCard(
                     layout = targetLayout(size.width, size.height),
                 )
             }
-            Canvas(modifier = canvasModifier) {
+            Canvas(modifier = canvasModifier.testTag(if (adjustmentDraft == null) "review_map" else "draft_map")) {
                 val targetLayout = targetLayout(size.width, size.height)
                 val draftMarker = adjustmentDraft?.takeIf { it.id.startsWith("draft-") }?.let {
                     com.autoarchery.app.ui.model.ShotMarkerUi(it.id,it.xNormalized,it.yNormalized,it.status)
@@ -1305,7 +1210,8 @@ private fun CompactPillButton(
         color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
         modifier = Modifier
             .clip(MaterialTheme.shapes.small)
-            .clickable(onClick = onClick),
+            .clickable(onClick = onClick)
+            .heightIn(min = 44.dp),
     ) {
         Text(
             text = label,
@@ -1332,65 +1238,7 @@ private fun CompactPillStat(
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-        )
-    }
-}
-
-@Composable
-private fun CompactOutlinedActionButton(
-    label: String,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    OutlinedButton(
-        onClick = onClick,
-        enabled = enabled,
-        colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-            disabledContainerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f),
-            disabledContentColor = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.55f),
-        ),
-        border = BorderStroke(
-            width = 1.dp,
-            color = MaterialTheme.colorScheme.outline.copy(alpha = if (enabled) 0.85f else 0.35f),
-        ),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun CompactFilledActionButton(
-    label: String,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            disabledContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
-            disabledContentColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f),
-        ),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
         )
     }
 }
@@ -1491,6 +1339,7 @@ private fun ShotRow(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SessionSetupSheet(
+    onSettings: () -> Unit,
     setup: SessionSetupUi,
     onAthleteSelected: (String) -> Unit,
     onDistanceSelected: (Int) -> Unit,
@@ -1516,7 +1365,10 @@ private fun SessionSetupSheet(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(stringResource(R.string.session_setup_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Text(stringResource(R.string.select_athlete), fontWeight = FontWeight.SemiBold)
+        FlowRow(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(stringResource(R.string.select_athlete), modifier = Modifier.padding(vertical = 12.dp), fontWeight = FontWeight.SemiBold)
+            androidx.compose.material3.TextButton(onClick = onSettings) { Text(stringResource(R.string.player_manage)) }
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             setup.athleteOptions.forEach { athlete ->
                 FilterChip(

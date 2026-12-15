@@ -49,6 +49,8 @@ fun SettingsRoute(
         onNavigateBack = onNavigateBack,
         onSelectLanguage = viewModel::selectLanguage,
         onToggleTtsFollowDisplayLanguage = viewModel::toggleTtsFollowDisplayLanguage,
+        onEdit = viewModel::edit,
+        onToggle = viewModel::toggle,
         onSetDefaultAthlete = viewModel::setDefaultAthlete,
         onOpenAddAthleteDialog = viewModel::openAddAthleteDialog,
         onDismissAddAthleteDialog = viewModel::dismissAddAthleteDialog,
@@ -64,6 +66,8 @@ private fun SettingsScreen(
     onNavigateBack: () -> Unit,
     onSelectLanguage: (LanguageOptionUi) -> Unit,
     onToggleTtsFollowDisplayLanguage: (Boolean) -> Unit,
+    onEdit: (AthleteItemUi) -> Unit,
+    onToggle: (AthleteItemUi) -> Unit,
     onSetDefaultAthlete: (String) -> Unit,
     onOpenAddAthleteDialog: () -> Unit,
     onDismissAddAthleteDialog: () -> Unit,
@@ -112,7 +116,7 @@ private fun SettingsScreen(
                                 FilterChip(
                                     selected = athlete.isDefault,
                                     onClick = { onSetDefaultAthlete(athlete.id) },
-                                    enabled = !uiState.isLoading,
+                                    enabled = !uiState.isLoading && athlete.status == "ACTIVE",
                                     label = {
                                         Text(
                                             if (athlete.isDefault) {
@@ -123,6 +127,12 @@ private fun SettingsScreen(
                                         )
                                     },
                                 )
+                            }
+                            Row {
+                                TextButton(onClick = { onEdit(athlete) }) { Text(stringResource(R.string.edit_name)) }
+                                if (!athlete.isDefault) TextButton(onClick = { onToggle(athlete) }) {
+                                    Text(stringResource(if (athlete.status == "ACTIVE") R.string.disable_athlete else R.string.enable_athlete))
+                                }
                             }
                         }
                         OutlinedButton(onClick = onOpenAddAthleteDialog, enabled = !uiState.isLoading, modifier = Modifier.fillMaxWidth()) {
@@ -158,6 +168,17 @@ private fun SettingsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            val context = androidx.compose.ui.platform.LocalContext.current
+                            val prefs = context.getSharedPreferences("speech",0)
+                            val enabled = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(prefs.getBoolean("enabled",true)) }
+                            Text(stringResource(R.string.voice_enabled), modifier = Modifier.weight(1f))
+                            Switch(checked = enabled.value, onCheckedChange = {
+                                enabled.value = it
+                                prefs.edit().putBoolean("enabled",it).apply()
+                                if (!it) (context.applicationContext as com.autoarchery.app.AutoArcheryApplication).appContainer.speechCoordinator.stop()
+                            })
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(stringResource(R.string.tts_follow_display_language), modifier = Modifier.weight(1f).padding(end = 16.dp))
                             Switch(
                                 checked = uiState.ttsFollowDisplayLanguage,
@@ -202,7 +223,7 @@ private fun SettingsScreen(
     if (uiState.isAddAthleteDialogVisible) {
         AlertDialog(
             onDismissRequest = onDismissAddAthleteDialog,
-            title = { Text(stringResource(R.string.add_athlete)) },
+            title = { Text(stringResource(if (uiState.editingId == null) R.string.add_athlete else R.string.edit_name)) },
             text = {
                 OutlinedTextField(
                     value = uiState.draftAthleteName,

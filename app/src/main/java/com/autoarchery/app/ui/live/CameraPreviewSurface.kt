@@ -108,6 +108,7 @@ fun CameraPreviewSurface(
     DisposableEffect(hasPermission, lifecycleOwner) {
         val cameraExecutor: ExecutorService = Executors.newSingleThreadExecutor()
         var isDisposed = false
+        var release: (() -> Unit)? = null
 
         if (hasPermission) {
             previewView.post {
@@ -116,6 +117,7 @@ fun CameraPreviewSurface(
                     val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
                     cameraProviderFuture.addListener(
                         {
+                            if (isDisposed) return@addListener
                             runCatching {
                                 val cameraProvider = cameraProviderFuture.get()
                                 val (cameraSelector, profile) = resolveCameraSelection(cameraProvider)
@@ -137,6 +139,7 @@ fun CameraPreviewSurface(
                                     preview,
                                     analysis,
                                 )
+                                release = { analysis.clearAnalyzer(); cameraProvider.unbind(preview, analysis) }
                                 boundCamera = camera
                                 bindError = null
                                 latestOnCameraProfileResolved(profile)
@@ -161,6 +164,7 @@ fun CameraPreviewSurface(
         }
         onDispose {
             isDisposed = true
+            release?.invoke()
             boundCamera = null
             latestOnCameraReadyChanged(false)
             cameraExecutor.shutdown()

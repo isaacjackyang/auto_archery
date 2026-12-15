@@ -15,6 +15,7 @@ import java.text.DateFormat
 import java.util.Date
 
 data class SettingsUiState(
+    val editingId: String? = null,
     val defaultAthleteName: String,
     val athletes: List<AthleteItemUi>,
     val languages: List<LanguageOptionUi>,
@@ -106,8 +107,17 @@ class SettingsViewModel(
         }
     }
 
+    fun edit(item: AthleteItemUi) {
+        _uiState.value = _uiState.value.copy(editingId = item.id, draftAthleteName = item.name, isAddAthleteDialogVisible = true)
+    }
+
+    fun toggle(item: AthleteItemUi) = savePreference {
+        if (!item.isDefault) athleteRepository.setStatus(item.id, if (item.status == "ACTIVE") "INACTIVE" else "ACTIVE")
+    }
+
     fun openAddAthleteDialog() {
         _uiState.value = _uiState.value.copy(
+            editingId = null,
             isAddAthleteDialogVisible = true,
             draftAthleteName = "",
             errorMessage = null,
@@ -135,7 +145,7 @@ class SettingsViewModel(
         _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null)
         viewModelScope.launch {
             try {
-                val athlete = athleteRepository.addAthlete(draftName)
+                val athlete = _uiState.value.editingId?.let { athleteRepository.rename(it,draftName) } ?: athleteRepository.addAthlete(draftName)
                 val preference = preferenceRepository.getPreference()
                 if (preference.defaultAthleteId == null) {
                     preferenceRepository.setDefaultAthlete(athlete.id)
