@@ -27,6 +27,8 @@ internal data class Habits(
     val entries: Int,
     val weekly: List<Int>,
     val periods: List<Int>,
+    val daily: List<Int>,
+    val first: LocalDate,
 )
 
 internal fun habits(
@@ -38,15 +40,18 @@ internal fun habits(
     val days = mutableSetOf<LocalDate>()
     val weekly = MutableList(4) { 0 }
     val periods = MutableList(4) { 0 }
+    val daily = MutableList(28) { 0 }
     var entries = 0
     for (session in completed) {
         val time = Instant.ofEpochMilli(session.startedAt).atZone(zone)
         val date = time.toLocalDate()
         if (date < first || date > today) continue
         days += date
-        weekly[((date.toEpochDay() - first.toEpochDay()) / 7).toInt()]++
+        val index = (date.toEpochDay() - first.toEpochDay()).toInt()
+        weekly[index / 7]++
+        daily[index]++
         periods[time.hour / 6]++
         entries += session.totalArrows
     }
-    return Habits(days.size, weekly.sum(), entries, weekly, periods)
+    return Habits(days.size, weekly.sum(), entries, weekly, periods, daily, first)
 }

@@ -1,6 +1,13 @@
 package com.autoarchery.app.ui.metrics
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Notes
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.autoarchery.app.ui.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -50,10 +57,21 @@ fun HistoryScreen(
         }
         Column(Modifier.fillMaxSize().padding(pad).padding(horizontal = 16.dp)) {
             var expanded by remember { mutableStateOf(false) }
+            val shortScreen = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 520
             Box {
-                FilledTonalButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text((person?.displayName ?: stringResource(R.string.all_people)) + "   ▾",
-                        maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Surface(onClick = { expanded = true }, shape = RoundedCornerShape(16.dp),
+                    color = Slate, contentColor = androidx.compose.ui.graphics.Color.White) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = if (shortScreen) 4.dp else 10.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(Icons.Rounded.AccountCircle, null, tint = Mint, modifier = Modifier.size(36.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(person?.displayName ?: stringResource(R.string.all_people), maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.profile_count, history.size), style = MaterialTheme.typography.labelSmall, color = Mint)
+                        }
+                        Icon(Icons.Rounded.ExpandMore, null)
+                    }
                 }
                 DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                     DropdownMenuItem(text = { Text(stringResource(R.string.all_people)) },
@@ -67,13 +85,12 @@ fun HistoryScreen(
                 }
             }
             if (person != null) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    tabs.forEachIndexed { index, label ->
-                        FilterChip(tab == index, { tab = index }, label = { Text(stringResource(label)) })
-                    }
-                }
+                Spacer(Modifier.height(8.dp))
+                PageTabs(tabs, tab, if (shortScreen) emptyList() else listOf(Icons.Rounded.History, Icons.Rounded.GpsFixed,
+                    Icons.Rounded.CalendarMonth, Icons.Rounded.Insights)) { tab = it }
             } else Text(stringResource(R.string.choose_for_analysis), style = MaterialTheme.typography.bodySmall)
-            key(person?.id, tab) {
+            val holder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+            holder.SaveableStateProvider("${person?.id ?: "all"}-$tab") {
                 if (person == null || tab == 0) {
                     Records(history, person?.notes, person?.displayName, detail, resume)
                 } else ProfileInsights(tab, finished, db, detail)
@@ -101,33 +118,56 @@ private fun Records(
     }
     val scroll = rememberLazyListState()
     LazyColumn(state = scroll, verticalArrangement = Arrangement.spacedBy(8.dp),
-        contentPadding = PaddingValues(bottom = 24.dp)) {
+        contentPadding = PaddingValues(top = 10.dp, bottom = 24.dp)) {
         item {
-            if (!notes.isNullOrBlank()) Text(notes, style = MaterialTheme.typography.bodyMedium)
+            if (!notes.isNullOrBlank()) {
+                var show by rememberSaveable { mutableStateOf(false) }
+                TextButton(onClick = { show = !show }) {
+                    Icon(Icons.AutoMirrored.Rounded.Notes, null)
+                    Text(notes, Modifier.weight(1f).padding(horizontal = 8.dp), maxLines = if (show) Int.MAX_VALUE else 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Icon(if (show) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        stringResource(if (show) R.string.show_less else R.string.show_more))
+                }
+            }
             OutlinedTextField(query, { query = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                label = { Text(stringResource(R.string.search_history)) },
+                shape = RoundedCornerShape(16.dp),
+                leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                label = { Text(stringResource(R.string.records_hint)) },
                 trailingIcon = if (query.isBlank()) null else {
                     { TextButton(onClick = { query = "" }) { Text(stringResource(R.string.reset_search)) } }
                 })
-            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 FilterChip(finished, { finished = !finished }, label = { Text(stringResource(R.string.closed_only)) })
                 Text(stringResource(R.string.profile_count, rows.size), Modifier.padding(start = 12.dp))
             }
             if (rows.isEmpty()) Text(stringResource(if (history.isEmpty()) R.string.no_training_records else R.string.no_match))
         }
         items(rows, key = { it.id }) { item ->
-            Card(onClick = { detail(item.id) }, modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(date.format(Date(item.startedAt)) + "  ·  " + stringResource(
-                        if (item.endedAt == null) R.string.in_progress else R.string.complete_score),
-                        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                    Text(item.title, style = MaterialTheme.typography.titleMedium)
+            Card(onClick = { detail(item.id) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(date.format(Date(item.startedAt)), style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                        Surface(color = if (item.endedAt == null) MaterialTheme.colorScheme.tertiaryContainer else
+                            MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(8.dp)) {
+                            Text(stringResource(if (item.endedAt == null) R.string.in_progress else R.string.complete_score),
+                                Modifier.padding(horizontal = 9.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                    Text(item.title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                     Text(listOfNotNull("${item.distanceM} m", targetFaceLabel(item.targetFaceCode), item.locationName)
-                        .joinToString("  ·  "))
-                    Text(stringResource(R.string.record_summary, item.totalScore, item.totalArrows))
-                    Row {
-                        TextButton(onClick = { detail(item.id) }) { Text(stringResource(R.string.open_metrics)) }
-                        if (item.endedAt == null) TextButton(onClick = { resume(item.id) }) { Text(stringResource(R.string.resume_session)) }
+                        .joinToString("  ·  "), style = MaterialTheme.typography.bodySmall)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.record_summary, item.totalScore, item.totalArrows),
+                            Modifier.weight(1f), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        TextButton(onClick = { detail(item.id) }) {
+                            Text(stringResource(R.string.open_metrics))
+                            Icon(Icons.Rounded.ChevronRight, null, Modifier.size(18.dp))
+                        }
+                        if (item.endedAt == null) FilledTonalButton(onClick = { resume(item.id) }) {
+                            Text(stringResource(R.string.resume_session))
+                        }
                     }
                 }
             }

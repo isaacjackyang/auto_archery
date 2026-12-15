@@ -24,20 +24,22 @@ class LiveUiTest {
     }
 
     @Test fun manualReviewWithNoCameraPermission() {
-        node(R.string.create_session).performScrollTo().assertIsEnabled().performClick()
+        node(R.string.more_fields).assertIsDisplayed().performClick()
+        node(R.string.conditions).performScrollTo().assertIsDisplayed()
+        node(R.string.create_session).assertIsDisplayed().assertIsEnabled().performClick()
         rule.waitUntil(15000) {
             rule.onAllNodes(hasText(label(R.string.manual_add)) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
         }
-        node(R.string.manual_add).performScrollTo().assertIsEnabled().performClick()
+        node(R.string.manual_add).assertIsDisplayed().assertIsEnabled().performClick()
         node(R.string.save).assertIsNotEnabled()
         rule.onNodeWithTag("draft_map").performTouchInput { click(center) }
         node(R.string.save).assertIsEnabled().performClick()
         rule.waitUntil(12000) { rule.onAllNodesWithTag("draft_map").fetchSemanticsNodes().isEmpty() }
-        node(R.string.confirm_selected_shot).performScrollTo().assertIsDisplayed().performClick()
+        node(R.string.confirm_selected_shot).assertIsDisplayed().performClick()
         try { rule.waitUntil(8000) {
             rule.onAllNodes(hasText(label(R.string.confirm_end)) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
         } } catch (e:Throwable) { println(rule.onRoot().printToString()); throw e }
-        node(R.string.confirm_end).performScrollTo().assertIsDisplayed().performClick()
+        node(R.string.confirm_end).assertIsDisplayed().performClick()
         node(R.string.early_close).assertExists()
         node(R.string.cancel).performClick()
         node(R.string.end_session).performScrollTo().assertIsDisplayed().performClick()
@@ -49,6 +51,17 @@ class LiveUiTest {
         node(R.string.score_distribution).performScrollTo().performClick()
         rule.onAllNodes(hasScrollToIndexAction()).onFirst().performScrollToNode(hasText("CSV"))
         rule.onNodeWithText("CSV").assertIsEnabled()
+        node(R.string.more_stats).performClick()
+        node(R.string.comparison).performScrollTo().assertIsDisplayed()
+        node(R.string.table_tab).performClick()
+        node(R.string.arrow_table).assertIsDisplayed()
+        node(R.string.notes_tab).performClick()
+        node(R.string.new_note).assertIsDisplayed().performTextInput("Draft note")
+        node(R.string.results_tab).performClick()
+        node(R.string.score_distribution).assertIsSelected()
+        node(R.string.notes_tab).performClick()
+        rule.onNodeWithText("Draft note").assertExists()
+        node(R.string.results_tab).performClick()
         node(R.string.back).performClick()
         node(R.string.review_finished).assertExists()
         node(R.string.profile).assertIsDisplayed().performClick()

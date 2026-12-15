@@ -2,6 +2,12 @@ package com.autoarchery.app.ui.live
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.TextButton
+import com.autoarchery.app.ui.*
+import com.autoarchery.app.ui.model.ShotStatus
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -254,14 +260,17 @@ private fun LiveSessionScreen(
     }
     Scaffold(
         snackbarHost = { androidx.compose.material3.SnackbarHost(snackbar) },
+        bottomBar = {
+            if (uiState.sessionId != null && !uiState.finished) {
+                LiveActions(uiState, onManualAdd, onConfirmSelected, closeEnd, onAdjustSelected) { id ->
+                    onApplyFilter(ReviewFilter.All)
+                    onSelectShot(id)
+                }
+            }
+        },
         topBar = {
             Column {
             CompactSessionHeader(
-                title = if (uiState.sessionId == null) {
-                    stringResource(R.string.new_session)
-                } else {
-                    uiState.sessionTitle
-                },
                 hasSession = uiState.sessionId != null,
                 onOpenSessionSetup = onOpenSessionSetup,
                 onOpenMetrics = { uiState.sessionId?.let(onOpenMetrics) },
@@ -272,8 +281,8 @@ private fun LiveSessionScreen(
             val hint = when {
                 uiState.finished -> R.string.complete_score
                 uiState.isPaused -> R.string.step_paused
-                uiState.shots.size >= uiState.arrowsPerEnd -> R.string.round_full
                 uiState.pendingCount > 0 -> R.string.step_review
+                uiState.shots.size >= uiState.arrowsPerEnd -> R.string.round_full
                 uiState.sessionId == null -> R.string.step_create
                 uiState.calibrationState == CalibrationState.NotReady -> R.string.step_camera
                 uiState.targetFaceCode.endsWith("TRIPLE") -> R.string.manual_mode
@@ -281,7 +290,8 @@ private fun LiveSessionScreen(
                 !uiState.isRecognitionArmed -> R.string.step_arm
                 else -> R.string.step_wait
             }
-            Text(stringResource(hint), modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primaryContainer).padding(12.dp),
+            if (hint != R.string.step_camera && !uiState.finished)
+                Text(stringResource(hint), modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 16.dp, vertical = 6.dp),
                 color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.bodyMedium)
             }
 
@@ -313,7 +323,6 @@ private fun LiveSessionScreen(
                         onResetCalibration = onResetCalibration,
                         onIncreaseDigitalZoom = onIncreaseDigitalZoom,
                         onDecreaseDigitalZoom = onDecreaseDigitalZoom,
-                        onClearCurrentEnd = { destructiveAction = "clear" },
                         onZoomRatioApplied = onZoomRatioApplied,
                         onCameraReadyChanged = onCameraReadyChanged,
                         onCameraProfileResolved = onCameraProfileResolved,
@@ -326,15 +335,13 @@ private fun LiveSessionScreen(
                         uiState = uiState,
                         onSelectShot = onSelectShot,
                         onAdjustSelected = onAdjustSelected,
-                        onConfirmSelected = onConfirmSelected,
                         onReplaySelected = onReplaySelected,
                         onApplyFilter = onApplyFilter,
-                        onManualAdd = onManualAdd,
-                        onDeleteLast = onDeleteLast,
+                        onDeleteLast = { destructiveAction = "last" },
+                        onClearCurrentEnd = { destructiveAction = "clear" },
                         onReanalyze = onReanalyze,
                         onFinish = { finish = true },
                         onRejectSelected = onRejectSelected,
-                        onConfirmEnd = closeEnd,
                         isWideLayout = true,
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
@@ -351,7 +358,6 @@ private fun LiveSessionScreen(
                         onResetCalibration = onResetCalibration,
                         onIncreaseDigitalZoom = onIncreaseDigitalZoom,
                         onDecreaseDigitalZoom = onDecreaseDigitalZoom,
-                        onClearCurrentEnd = { destructiveAction = "clear" },
                         onZoomRatioApplied = onZoomRatioApplied,
                         onCameraReadyChanged = onCameraReadyChanged,
                         onCameraProfileResolved = onCameraProfileResolved,
@@ -364,15 +370,13 @@ private fun LiveSessionScreen(
                         uiState = uiState,
                         onSelectShot = onSelectShot,
                         onAdjustSelected = onAdjustSelected,
-                        onConfirmSelected = onConfirmSelected,
                         onReplaySelected = onReplaySelected,
                         onApplyFilter = onApplyFilter,
-                        onManualAdd = onManualAdd,
-                        onDeleteLast = onDeleteLast,
+                        onDeleteLast = { destructiveAction = "last" },
+                        onClearCurrentEnd = { destructiveAction = "clear" },
                         onReanalyze = onReanalyze,
                         onFinish = { finish = true },
                         onRejectSelected = onRejectSelected,
-                        onConfirmEnd = closeEnd,
                         isWideLayout = false,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -393,7 +397,8 @@ private fun LiveSessionScreen(
     }
 
     if (uiState.isAdjustSheetVisible && uiState.selectedShot != null && uiState.adjustmentDraft != null) {
-        ModalBottomSheet(onDismissRequest = dismissAdjustment) {
+        ModalBottomSheet(onDismissRequest = dismissAdjustment,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -506,7 +511,7 @@ private fun LiveSessionScreen(
                         onTargetFaceSelected = onSetupTargetFaceChanged,
                         onTrainingGoalChanged = onTrainingGoalChanged,
                         onMetadata = onMetadata,
-                    onCreateSession = onCreateSession,
+                        onCreateSession = onCreateSession,
                     )
                 }
             }
@@ -534,84 +539,81 @@ private fun LiveSessionScreen(
 
 @Composable
 private fun CompactSessionHeader(
-    title: String,
     hasSession: Boolean,
     onOpenSessionSetup: () -> Unit,
     onOpenMetrics: () -> Unit,
     onOpenProfile: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
-    Surface(
-        tonalElevation = 1.dp,
-        shadowElevation = 1.dp,
-        modifier = Modifier.statusBarsPadding(),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                CompactHeaderAction(
-                    label = stringResource(R.string.new_session),
-                    onClick = onOpenSessionSetup,
-                )
-                if (hasSession) {
-                    CompactHeaderAction(
-                        label = stringResource(R.string.open_metrics),
-                        onClick = onOpenMetrics,
-                    )
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.statusBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp)) {
+            val links = buildList {
+                add(Triple(R.string.new_session, Icons.Rounded.AddCircleOutline, onOpenSessionSetup))
+                if (hasSession) add(Triple(R.string.open_metrics, Icons.Rounded.BarChart, onOpenMetrics))
+                add(Triple(R.string.profile, Icons.Rounded.AccountCircle, onOpenProfile))
+                add(Triple(R.string.open_settings, Icons.Rounded.Settings, onOpenSettings))
+            }
+            for ((label, image, action) in links) {
+                Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable(onClick = action)
+                    .heightIn(min = 50.dp).padding(vertical = 4.dp),
+                    verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(image, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+                    Text(stringResource(label), style = MaterialTheme.typography.labelMedium,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 }
-                CompactHeaderAction(
-                    label = stringResource(R.string.profile),
-                    onClick = onOpenProfile,
-                )
-                CompactHeaderAction(
-                    label = stringResource(R.string.open_settings),
-                    onClick = onOpenSettings,
-                )
             }
         }
     }
 }
 
 @Composable
-private fun CompactHeaderAction(
-    label: String,
-    onClick: () -> Unit,
+private fun LiveActions(
+    state: LiveSessionUiState, add: () -> Unit, confirm: () -> Unit, close: () -> Unit,
+    adjust: () -> Unit, select: (String) -> Unit,
 ) {
-    Surface(
-        shape = MaterialTheme.shapes.small,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier
-            .clip(MaterialTheme.shapes.small)
-            .clickable(onClick = onClick)
-            .heightIn(min = 44.dp),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onPrimary,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
-        )
+    val pending = state.shots.filter { it.status == ShotStatus.Pending || it.status == ShotStatus.LowConfidence }
+    val current = pending.find { it.id == state.selectedShotId }
+    val canAdd = state.shots.size < state.arrowsPerEnd
+    val enabled = !state.isLoading && !state.isAdjustSheetVisible && !state.isSessionSetupVisible
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 6.dp) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            if (current != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(current.label + "   ·   " + current.scoreLabel + "   ·   " + current.clockLabel,
+                    Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                TextButton(onClick = adjust, enabled = enabled) {
+                    Icon(Icons.Rounded.Edit, null, Modifier.size(18.dp))
+                    Text(stringResource(R.string.adjust))
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                val slot = Modifier.weight(1f).heightIn(min = 52.dp)
+                if (canAdd && state.shots.isEmpty()) {
+                    Button(onClick = add, modifier = slot, enabled = enabled) {
+                        Icon(Icons.Rounded.Add, null)
+                        Text(stringResource(R.string.manual_add))
+                    }
+                } else {
+                    if (canAdd) OutlinedButton(onClick = add, modifier = slot, enabled = enabled) {
+                        Text(stringResource(R.string.manual_add))
+                    }
+                    when {
+                        current != null -> Button(onClick = confirm, modifier = slot, enabled = enabled) {
+                            Icon(Icons.Rounded.Check, null, Modifier.size(20.dp))
+                            Text(stringResource(R.string.confirm_selected_shot))
+                        }
+                        pending.isNotEmpty() -> Button(onClick = { select(pending.first().id) }, modifier = slot, enabled = enabled) {
+                            Text(stringResource(R.string.next_review))
+                        }
+                        else -> Button(onClick = close, modifier = slot, enabled = enabled && state.shots.isNotEmpty()) {
+                            Text(stringResource(R.string.confirm_end))
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CameraPanel(
     uiState: LiveSessionUiState,
@@ -620,7 +622,6 @@ private fun CameraPanel(
     onResetCalibration: () -> Unit,
     onIncreaseDigitalZoom: () -> Unit,
     onDecreaseDigitalZoom: () -> Unit,
-    onClearCurrentEnd: () -> Unit,
     onZoomRatioApplied: (Float) -> Unit,
     onCameraReadyChanged: (Boolean) -> Unit,
     onCameraProfileResolved: (com.autoarchery.app.vision.ResolvedCameraProfile) -> Unit,
@@ -638,6 +639,7 @@ private fun CameraPanel(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             ScoreBoard(uiState)
+            val ready = uiState.calibrationState != CalibrationState.NotReady
             if (isWideLayout) {
                 Row(
                     modifier = Modifier.fillMaxSize(),
@@ -662,7 +664,7 @@ private fun CameraPanel(
                             onCalibrationDetected = onCalibrationDetected,
                             onShotDetected = onShotDetected,
                         )
-                        TargetFrameOverlay()
+                        if (ready) TargetFrameOverlay()
                     }
                     CameraControlColumn(
                         uiState = uiState,
@@ -671,7 +673,6 @@ private fun CameraPanel(
                         onResetCalibration = onResetCalibration,
                         onIncreaseDigitalZoom = onIncreaseDigitalZoom,
                         onDecreaseDigitalZoom = onDecreaseDigitalZoom,
-                        onClearCurrentEnd = onClearCurrentEnd,
                         isWideLayout = true,
                         modifier = Modifier
                             .width(208.dp)
@@ -682,10 +683,10 @@ private fun CameraPanel(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(304.dp),
+                        .then(if (ready) Modifier.height(304.dp) else Modifier.heightIn(min = 64.dp)),
                 ) {
                     CameraPreviewSurface(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = if (ready) Modifier.fillMaxSize() else Modifier.fillMaxWidth().heightIn(min = 64.dp),
                         sessionId = uiState.sessionId,
                         targetFaceCode = uiState.targetFaceCode,
                         knownShotCount = uiState.shots.size,
@@ -698,7 +699,7 @@ private fun CameraPanel(
                         onCalibrationDetected = onCalibrationDetected,
                         onShotDetected = onShotDetected,
                     )
-                    TargetFrameOverlay()
+                    if (ready) TargetFrameOverlay()
                 }
                 CameraControlColumn(
                     uiState = uiState,
@@ -707,7 +708,6 @@ private fun CameraPanel(
                     onResetCalibration = onResetCalibration,
                     onIncreaseDigitalZoom = onIncreaseDigitalZoom,
                     onDecreaseDigitalZoom = onDecreaseDigitalZoom,
-                    onClearCurrentEnd = onClearCurrentEnd,
                     isWideLayout = false,
                 )
             }
@@ -724,7 +724,6 @@ private fun CameraControlColumn(
     onResetCalibration: () -> Unit,
     onIncreaseDigitalZoom: () -> Unit,
     onDecreaseDigitalZoom: () -> Unit,
-    onClearCurrentEnd: () -> Unit,
     isWideLayout: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -736,7 +735,7 @@ private fun CameraControlColumn(
         modifier = if (isWideLayout) modifier.verticalScroll(rememberScrollState()) else modifier,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(if (manual) stringResource(R.string.manual_mode) else if (uiState.calibrationState == CalibrationState.NotReady) stringResource(R.string.camera_not_ready) else
+        if (manual || uiState.calibrationState != CalibrationState.NotReady) Text(if (manual) stringResource(R.string.manual_mode) else if (uiState.calibrationState == CalibrationState.NotReady) stringResource(R.string.camera_not_ready) else
             listOf(uiState.zoomLabel, uiState.calibrationLabel,
                 when {
                     uiState.isPaused -> stringResource(R.string.hold_label)
@@ -744,7 +743,7 @@ private fun CameraControlColumn(
                     else -> uiState.recognitionLabel
                 }).joinToString("  ·  "), style = MaterialTheme.typography.bodyMedium)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (!manual) {
+            if (!manual && uiState.calibrationState != CalibrationState.NotReady) {
                 Button(onClick = if (active) onTogglePaused else onArmRecognition,
                     enabled = uiState.sessionId != null && ready && !full && !uiState.finished) {
                     Text(stringResource(when {
@@ -764,11 +763,6 @@ private fun CameraControlColumn(
                 OutlinedButton(onClick = onIncreaseDigitalZoom) { Text(stringResource(R.string.zoom_in_quarter)) }
             }
         }
-        if (uiState.shots.isNotEmpty() && !uiState.finished) {
-            androidx.compose.material3.TextButton(onClick = onClearCurrentEnd) {
-                Text(stringResource(R.string.clear_current_end), color = MaterialTheme.colorScheme.error)
-            }
-        }
     }
 }
 
@@ -776,26 +770,26 @@ private fun CameraControlColumn(
 private fun ScoreBoard(state: LiveSessionUiState) {
     val approved = state.shots.filter { it.status == com.autoarchery.app.ui.model.ShotStatus.Confirmed ||
         it.status == com.autoarchery.app.ui.model.ShotStatus.Edited }
-    Surface(color = MaterialTheme.colorScheme.primary, shape = RoundedCornerShape(18.dp)) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.new_round, state.currentEndIndex) + "    " +
-                state.shots.size + " / " + state.arrowsPerEnd, style = MaterialTheme.typography.titleMedium)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(R.string.live_score to approved.sumOf { it.scoreValue },
-                    R.string.review_total to state.pendingCount,
-                    R.string.review_score to state.shots.sumOf { it.scoreValue }).forEach { (label, value) ->
-                    Column(Modifier.weight(1f)) {
-                        Text(value.toString(), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                        Text(stringResource(label), style = MaterialTheme.typography.labelMedium)
-                    }
+    SummaryPanel {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(state.sessionTitle, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.new_round, state.currentEndIndex) + "  ·  " +
+                state.shots.size + " / " + state.arrowsPerEnd, style = MaterialTheme.typography.labelLarge)
+        }
+        StatStrip(R.string.live_score to approved.sumOf { it.scoreValue }.toString(),
+            R.string.review_total to state.pendingCount.toString(),
+            R.string.review_score to state.shots.sumOf { it.scoreValue }.toString())
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            repeat(state.arrowsPerEnd) { i ->
+                val shot = state.shots.getOrNull(i)
+                val tint = when {
+                    shot == null -> Color.White.copy(alpha = .24f)
+                    shot in approved -> Mint
+                    else -> Color(0xFFFFC777)
                 }
+                Spacer(Modifier.weight(1f).height(6.dp).background(tint, RoundedCornerShape(3.dp)))
             }
-            androidx.compose.material3.LinearProgressIndicator(
-                progress = { approved.size.toFloat() / state.arrowsPerEnd },
-                color = MaterialTheme.colorScheme.onPrimary,
-                trackColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.24f),
-                modifier = Modifier.fillMaxWidth(),
-            )
         }
     }
 }
@@ -831,17 +825,15 @@ private fun TargetFrameOverlay() {
 @Composable
 private fun TargetReviewPanel(
     onFinish: () -> Unit,
+    onClearCurrentEnd: () -> Unit,
     uiState: LiveSessionUiState,
     onSelectShot: (String) -> Unit,
     onAdjustSelected: () -> Unit,
-    onConfirmSelected: () -> Unit,
     onReplaySelected: () -> Unit,
     onApplyFilter: (ReviewFilter) -> Unit,
-    onManualAdd: () -> Unit,
     onDeleteLast: () -> Unit,
     onReanalyze: () -> Unit,
     onRejectSelected: () -> Unit,
-    onConfirmEnd: () -> Unit,
     isWideLayout: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -854,14 +846,13 @@ private fun TargetReviewPanel(
                 modifier = Modifier.padding(if (isWideLayout) 10.dp else 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Button(onClick = onManualAdd, enabled = uiState.sessionId != null && !uiState.finished &&
-                        uiState.shots.size < uiState.arrowsPerEnd) { Text(stringResource(R.string.manual_add)) }
-                    if (uiState.selectedShot != null && !uiState.finished && !uiState.isAdjustSheetVisible) {
-                        val pendingSelection = uiState.shots.any { it.id == uiState.selectedShotId &&
-                            (it.status == com.autoarchery.app.ui.model.ShotStatus.Pending || it.status == com.autoarchery.app.ui.model.ShotStatus.LowConfidence) }
-                        if (pendingSelection) Button(onClick = onConfirmSelected) { Text(stringResource(R.string.confirm_selected_shot)) }
-                        OutlinedButton(onClick = onAdjustSelected) { Text(stringResource(R.string.adjust)) }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Heading(stringResource(R.string.profile_map), Icons.Rounded.GpsFixed)
+                    Spacer(Modifier.weight(1f))
+                    if (uiState.confirmedTotal > 0 && uiState.pendingCount == 0) {
+                        TextButton(onClick = onFinish, enabled = !uiState.isLoading) {
+                            Text(stringResource(R.string.end_session))
+                        }
                     }
                 }
                 DigitalTargetCard(
@@ -881,29 +872,10 @@ private fun TargetReviewPanel(
                         arrowsPerEnd = uiState.arrowsPerEnd,
                     ),
                 )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    CompactPillButton(
-                        label = stringResource(R.string.filter_all),
-                        selected = uiState.reviewFilter == ReviewFilter.All,
-                        onClick = { onApplyFilter(ReviewFilter.All) },
-                    )
-                    CompactPillButton(
-                        label = stringResource(R.string.filter_pending),
-                        selected = uiState.reviewFilter == ReviewFilter.PendingOnly,
-                        onClick = { onApplyFilter(ReviewFilter.PendingOnly) },
-                    )
-                    CompactPillButton(
-                        label = stringResource(R.string.filter_low_conf),
-                        selected = uiState.reviewFilter == ReviewFilter.LowConfidenceOnly,
-                        onClick = { onApplyFilter(ReviewFilter.LowConfidenceOnly) },
-                    )
-                    CompactPillStat(label = stringResource(R.string.pending_label, uiState.pendingCount))
-                    CompactPillStat(label = stringResource(R.string.low_confidence_label, uiState.lowConfidenceCount))
+                if (uiState.shots.isNotEmpty()) {
+                    val filters = listOf(ReviewFilter.All, ReviewFilter.PendingOnly, ReviewFilter.LowConfidenceOnly)
+                    PageTabs(listOf(R.string.filter_all, R.string.filter_pending, R.string.filter_low_conf),
+                        filters.indexOf(uiState.reviewFilter)) { onApplyFilter(filters[it]) }
                 }
                 if (uiState.pendingCount > 0) {
                     Text(
@@ -946,7 +918,7 @@ private fun TargetReviewPanel(
 
         uiState.selectedShot?.takeUnless { uiState.isAdjustSheetVisible }?.let { selectedShot ->
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(selectedShot.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(selectedShot.scoreLabel)
                     Text(selectedShot.detailLabel)
@@ -967,23 +939,20 @@ private fun TargetReviewPanel(
                     }
                     androidx.compose.material3.TextButton(onClick = onReanalyze) { Text(stringResource(R.string.reanalyze_selected)) }
                 }
-                androidx.compose.material3.TextButton(onClick = onDeleteLast) { Text(stringResource(R.string.delete_last)) }
+                TextButton(onClick = onDeleteLast) { Text(stringResource(R.string.delete_last)) }
+                TextButton(onClick = onClearCurrentEnd) {
+                    Text(stringResource(R.string.clear_current_end), color = MaterialTheme.colorScheme.error)
+                }
             }
         }
 
-        if (uiState.confirmedTotal > 0 && !uiState.finished) {
-            OutlinedButton(onClick = onFinish, enabled = !uiState.isLoading && uiState.pendingCount == 0,
-                modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.end_session)) }
-        }
-        uiState.endSummary?.let { endSummary ->
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+        uiState.endSummary?.takeIf { uiState.shots.isNotEmpty() }?.let { endSummary ->
+            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(stringResource(R.string.end_summary), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(endSummary.summaryLine)
                     Text(endSummary.detailLine)
                     if (uiState.pendingCount > 0) Text(stringResource(R.string.review_warning))
-                    Button(onClick = onConfirmEnd, enabled = !uiState.finished && uiState.shots.isNotEmpty() && uiState.pendingCount == 0,
-                        modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.confirm_end)) }
                 }
             }
         }
@@ -1239,50 +1208,6 @@ private fun compactScoreLabel(shot: ShotRowUi): String =
         else -> shot.scoreValue.toString()
     }
 
-@Composable
-private fun CompactPillButton(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    Surface(
-        shape = MaterialTheme.shapes.small,
-        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-        modifier = Modifier
-            .clip(MaterialTheme.shapes.small)
-            .clickable(onClick = onClick)
-            .heightIn(min = 44.dp),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-        )
-    }
-}
-
-@Composable
-private fun CompactPillStat(
-    label: String,
-) {
-    Surface(
-        shape = MaterialTheme.shapes.small,
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
-        )
-    }
-}
-
 private fun targetBandColor(id: TargetScoringBandId): Color =
     when (id) {
         TargetScoringBandId.X,
@@ -1398,73 +1323,92 @@ private fun SessionSetupSheet(
         disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
         disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
     )
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .navigationBarsPadding()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(stringResource(R.string.session_setup_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        FlowRow(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(stringResource(R.string.select_athlete), modifier = Modifier.padding(vertical = 12.dp), fontWeight = FontWeight.SemiBold)
-            androidx.compose.material3.TextButton(onClick = onProfile) { Text(stringResource(R.string.profile)) }
-            androidx.compose.material3.TextButton(onClick = onSettings) { Text(stringResource(R.string.player_manage)) }
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            setup.athleteOptions.forEach { athlete ->
-                FilterChip(
-                    selected = setup.selectedAthleteId == athlete.id,
-                    onClick = { onAthleteSelected(athlete.id) },
-                    colors = setupChipColors,
-                    label = { Text(athlete.name) },
+    var more by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 18.dp)) {
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.session_setup_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(stringResource(R.string.select_shooter), modifier = Modifier.padding(vertical = 12.dp), fontWeight = FontWeight.SemiBold)
+                TextButton(onClick = onProfile) {
+                    Icon(Icons.Rounded.AccountCircle, null, Modifier.size(18.dp))
+                    Text(stringResource(R.string.profile))
+                }
+                TextButton(onClick = onSettings) { Text(stringResource(R.string.player_manage)) }
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                setup.athleteOptions.forEach { athlete ->
+                    FilterChip(
+                        selected = setup.selectedAthleteId == athlete.id,
+                        onClick = { onAthleteSelected(athlete.id) },
+                        colors = setupChipColors,
+                        label = { Text(athlete.name) },
+                    )
+                }
+            }
+            Text(stringResource(R.string.select_distance), fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(18, 30, 50, 70).forEach { distance ->
+                    val chosen = setup.selectedDistanceM == distance
+                    Surface(onClick = { onDistanceSelected(distance) }, modifier = Modifier.weight(1f),
+                        color = if (chosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(12.dp)) {
+                        Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+                            Text("$distance m", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+            Text(stringResource(R.string.arrows_per_end), fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(3, 6).forEach { count ->
+                    val chosen = setup.selectedArrowsPerEnd == count
+                    Surface(onClick = { onArrowsPerEndSelected(count) }, modifier = Modifier.weight(1f),
+                        color = if (chosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(12.dp)) {
+                        Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+                            Text(count.toString(), fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+            Text(stringResource(R.string.target_face), fontWeight = FontWeight.SemiBold)
+            var faces by rememberSaveable { mutableStateOf(false) }
+            Box {
+                val options = targetFaceOptions()
+                OutlinedButton(onClick = { faces = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+                    shape = RoundedCornerShape(12.dp)) {
+                    Text(options.firstOrNull { it.first == setup.selectedTargetFace }?.second ?: setup.selectedTargetFace,
+                        Modifier.weight(1f))
+                    Icon(Icons.Rounded.ExpandMore, null)
+                }
+                androidx.compose.material3.DropdownMenu(expanded = faces, onDismissRequest = { faces = false }) {
+                    options.forEach { (value, label) ->
+                        androidx.compose.material3.DropdownMenuItem(text = { Text(label) }, onClick = {
+                            onTargetFaceSelected(value)
+                            faces = false
+                        })
+                    }
+                }
+            }
+            TextButton(onClick = { more = !more }, modifier = Modifier.fillMaxWidth()) {
+                Icon(if (more) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null)
+                Text(stringResource(R.string.more_fields))
+            }
+            if (more) {
+                OutlinedTextField(
+                    value = setup.trainingGoal,
+                    onValueChange = onTrainingGoalChanged,
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(stringResource(R.string.training_goal_hint)) },
                 )
+                OutlinedTextField(setup.location, { onMetadata(setup.copy(location = it)) }, label = {Text(stringResource(R.string.location_name))}, modifier=Modifier.fillMaxWidth())
+                OutlinedTextField(setup.tags, { onMetadata(setup.copy(tags = it)) }, label = {Text(stringResource(R.string.drill_tags))}, modifier=Modifier.fillMaxWidth())
+                OutlinedTextField(setup.conditions, { onMetadata(setup.copy(conditions = it)) }, label = {Text(stringResource(R.string.conditions))}, modifier=Modifier.fillMaxWidth())
             }
         }
-        Text(stringResource(R.string.select_distance), fontWeight = FontWeight.SemiBold)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(18, 30, 50, 70).forEach { distance ->
-                FilterChip(
-                    selected = setup.selectedDistanceM == distance,
-                    onClick = { onDistanceSelected(distance) },
-                    colors = setupChipColors,
-                    label = { Text("${distance}m") },
-                )
-            }
-        }
-        Text(stringResource(R.string.arrows_per_end), fontWeight = FontWeight.SemiBold)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(3, 6).forEach { count ->
-                FilterChip(
-                    selected = setup.selectedArrowsPerEnd == count,
-                    onClick = { onArrowsPerEndSelected(count) },
-                    colors = setupChipColors,
-                    label = { Text(count.toString()) },
-                )
-            }
-        }
-        Text(stringResource(R.string.target_face), fontWeight = FontWeight.SemiBold)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            targetFaceOptions().forEach { (value, label) ->
-                FilterChip(
-                    selected = setup.selectedTargetFace == value,
-                    onClick = { onTargetFaceSelected(value) },
-                    colors = setupChipColors,
-                    label = { Text(label) },
-                )
-            }
-        }
-        OutlinedTextField(
-            value = setup.trainingGoal,
-            onValueChange = onTrainingGoalChanged,
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text(stringResource(R.string.training_goal_hint)) },
-        )
-        OutlinedTextField(setup.location, { onMetadata(setup.copy(location = it)) }, label = {Text(stringResource(R.string.location_name))}, modifier=Modifier.fillMaxWidth())
-        OutlinedTextField(setup.tags, { onMetadata(setup.copy(tags = it)) }, label = {Text(stringResource(R.string.drill_tags))}, modifier=Modifier.fillMaxWidth())
-        OutlinedTextField(setup.conditions, { onMetadata(setup.copy(conditions = it)) }, label = {Text(stringResource(R.string.conditions))}, modifier=Modifier.fillMaxWidth())
-        Button(onClick = onCreateSession, enabled = setup.canCreate, modifier = Modifier.fillMaxWidth()) {
+        Button(onClick = onCreateSession, enabled = setup.canCreate,
+            modifier = Modifier.fillMaxWidth().padding(top = 10.dp).heightIn(min = 52.dp)) {
             Text(stringResource(R.string.create_session))
         }
         Spacer(modifier = Modifier.height(8.dp))

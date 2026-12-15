@@ -33,6 +33,11 @@ class ProfileStatsTest {
 
     @Test fun timeWindowsCountDistinctLocalDaysAcrossNewYear() {
         val summary = habits(listOf(row(28), row(27, 0), row(20, 6), row(0, 12), row(0, 23), row(-1)), zone, today)
+        assertEquals(today.minusDays(27), summary.first)
+        assertEquals(28, summary.daily.size)
+        assertEquals(2, summary.daily.last())
+        assertEquals(1, summary.daily.first())
+        assertEquals(summary.sessions, summary.daily.sum())
         assertEquals(3, summary.days)
         assertEquals(4, summary.sessions)
         assertEquals(listOf(1, 1, 0, 2), summary.weekly)

@@ -21,11 +21,11 @@ import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ScoreCharts(snapshot: SessionDetailBundle) {
+fun ScoreCharts(snapshot: SessionDetailBundle, chartState: MutableIntState, selectedEnd: MutableIntState) {
     val ends = snapshot.ends.filter { it.detectedArrowCount>0 }
     val data = snapshot.arrowsByEnd.values.flatten().filter { it.resultStatus in listOf("CONFIRMED","CORRECTED") }
-    var chart by rememberSaveable { mutableIntStateOf(0) }
-    var selected by rememberSaveable { mutableIntStateOf(0) }
+    var chart by chartState
+    var selected by selectedEnd
     val distribution = chart == 1
     val rows = if (distribution) {
         val counts = data.groupingBy { it.correctedScoreValue ?: it.scoreValue }.eachCount().toSortedMap(reverseOrder())
@@ -33,11 +33,8 @@ fun ScoreCharts(snapshot: SessionDetailBundle) {
     } else ends.map { Triple("#"+it.endIndex,it.subtotalScore,it.detectedArrowCount*10) }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-            androidx.compose.foundation.layout.FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                FilterChip(chart == 0, {chart=0}, label={Text(stringResource(R.string.trend))})
-                FilterChip(distribution, {chart=1}, label={Text(stringResource(R.string.score_distribution))})
-                FilterChip(chart == 2, {chart=2}, label={Text(stringResource(R.string.history_map))})
-            }
+            com.autoarchery.app.ui.PageTabs(
+                listOf(R.string.trend, R.string.score_distribution, R.string.history_map), chart) { chart = it }
             if (rows.isEmpty()) Text(stringResource(R.string.no_results))
             else if (chart == 2) {
                 val face = snapshot.session.targetFaceCode
@@ -60,10 +57,10 @@ fun ScoreCharts(snapshot: SessionDetailBundle) {
                     targetFaceCode = face,modifier = Modifier.fillMaxWidth().height(245.dp))
             } else LazyColumn(Modifier.fillMaxWidth().heightIn(max=280.dp)) {
                 items(rows) { (label,n,max) ->
-                    Row(Modifier.padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Row(Modifier.padding(vertical=9.dp),verticalAlignment=Alignment.CenterVertically) {
                         Text(label, Modifier.width(54.dp))
-                        LinearProgressIndicator(progress={ n.toFloat()/max },modifier=Modifier.weight(1f),
-                            color=MaterialTheme.colorScheme.primary)
+                        LinearProgressIndicator(progress={ n.toFloat()/max },modifier=Modifier.weight(1f).height(11.dp),
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant, color=MaterialTheme.colorScheme.primary)
                         Text("  $n / $max",style=MaterialTheme.typography.labelMedium)
                     }
                 }
@@ -117,9 +114,14 @@ fun ReportActions(snapshot:SessionDetailBundle) {
 }
 
 @Composable
-fun NoteEditor(snapshot:SessionDetailBundle, submit:(String?,String?,String)->Unit) {
-    var message by rememberSaveable {mutableStateOf("")}
-    var selected by rememberSaveable {mutableIntStateOf(0)}
+fun NoteEditor(
+    snapshot: SessionDetailBundle,
+    draft: MutableState<String>,
+    scope: MutableIntState,
+    submit: (String?, String?, String) -> Unit,
+) {
+    var message by draft
+    var selected by scope
     var expanded by remember {mutableStateOf(false)}
     val labels=mutableListOf(Triple<String?,String?,String>(null,null,stringResource(R.string.note_scope)))
     snapshot.ends.forEach { end ->

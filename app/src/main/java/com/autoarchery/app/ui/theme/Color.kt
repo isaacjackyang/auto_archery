@@ -2,14 +2,14 @@ package com.autoarchery.app.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-val SessionAccent = Color(0xFF0A3B52)
+val SessionAccent = Color(0xFF006C67)
 val SessionAccentOn = Color(0xFFFFFFFF)
-val SessionAccentContainer = Color(0xFFD2ECF7)
+val SessionAccentContainer = Color(0xFFD4F3EB)
 val SessionAccentOnContainer = Color(0xFF002638)
 
 val EditedBlue = Color(0xFF1565C0)
 val EditedBlueOn = Color(0xFFFFFFFF)
-val EditedBlueContainer = Color(0xFFD9E7FF)
+val EditedBlueContainer = Color(0xFFD1F0EA)
 val EditedBlueOnContainer = Color(0xFF001C42)
 
 val PendingOrange = Color(0xFFE67E22)
@@ -17,13 +17,13 @@ val PendingOrangeOn = Color(0xFFFFFFFF)
 val PendingOrangeContainer = Color(0xFFFFE3C7)
 val PendingOrangeOnContainer = Color(0xFF4A2500)
 
-val LightSurface = Color(0xFFF8FAFC)
+val LightSurface = Color(0xFFF1F5F8)
 val LightOnSurface = Color(0xFF111827)
 val LightSurfaceVariant = Color(0xFFE4EAF0)
 val LightOnSurfaceVariant = Color(0xFF25313B)
 val LightOutline = Color(0xFF5B6B78)
 
-val DarkSessionAccent = Color(0xFF77C8E8)
+val DarkSessionAccent = Color(0xFF79E2CF)
 val DarkSessionAccentOn = Color(0xFF082536)
 val DarkSessionAccentContainer = Color(0xFF13445D)
 val DarkSessionAccentOnContainer = Color(0xFFD7F3FD)

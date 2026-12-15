@@ -184,6 +184,8 @@ class SettingsViewModel(
                 val recentSessions = sessionRepository.getRecentSessions()
 
                 _uiState.value = SettingsUiState(
+                    draftNotes = _uiState.value.draftNotes,
+                    editingId = _uiState.value.editingId,
                     defaultAthleteName = defaultAthlete?.displayName ?: athletes.firstOrNull()?.displayName.orEmpty(),
                     athletes = athletes.map { athlete ->
                         AthleteItemUi(
