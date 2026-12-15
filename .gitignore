@@ -54,3 +54,4 @@ Desktop.ini
 commit_github.cmd
 
 # Keep tracked Room schemas under app/schemas/
+/native/target/

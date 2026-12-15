@@ -1,6 +1,9 @@
 package com.autoarchery.app.data.repository
 
 import android.os.Build
+import androidx.room.withTransaction
+import com.autoarchery.app.data.local.AutoArcheryDatabase
+import com.autoarchery.app.domain.SessionCore
 import com.autoarchery.app.data.local.dao.ArrowShotDao
 import com.autoarchery.app.data.local.dao.CoachNoteDao
 import com.autoarchery.app.data.local.dao.OperationLogDao
@@ -70,6 +73,7 @@ data class RecordedShotResult(
 )
 
 class SessionRepository(
+    private val database: AutoArcheryDatabase,
     private val trainingSessionDao: TrainingSessionDao,
     private val trainingEndDao: TrainingEndDao,
     private val arrowShotDao: ArrowShotDao,
@@ -84,12 +88,12 @@ class SessionRepository(
     suspend fun getRecentSessions(limit: Int = 5): List<TrainingSessionEntity> =
         trainingSessionDao.getAll().take(limit)
 
-    suspend fun getBundle(sessionId: String): SessionBundle? {
-        val session = trainingSessionDao.getById(sessionId) ?: return null
+    suspend fun getBundle(sessionId: String): SessionBundle? = database.withTransaction {
+        val session = trainingSessionDao.getById(sessionId) ?: return@withTransaction null
         val ends = trainingEndDao.getForSession(sessionId)
-        val currentEnd = ends.lastOrNull { it.status != "COMPLETED" } ?: ends.lastOrNull() ?: return null
+        val currentEnd = ends.lastOrNull { it.status != "COMPLETED" } ?: ends.lastOrNull() ?: return@withTransaction null
         val arrows = arrowShotDao.getForEnd(currentEnd.id)
-        return SessionBundle(
+        return@withTransaction SessionBundle(
             session = session,
             ends = ends,
             currentEnd = currentEnd,
@@ -97,13 +101,13 @@ class SessionRepository(
         )
     }
 
-    suspend fun getSessionDetail(sessionId: String): SessionDetailBundle? {
-        val session = trainingSessionDao.getById(sessionId) ?: return null
+    suspend fun getSessionDetail(sessionId: String): SessionDetailBundle? = database.withTransaction {
+        val session = trainingSessionDao.getById(sessionId) ?: return@withTransaction null
         val ends = trainingEndDao.getForSession(sessionId)
         val arrowsByEnd = ends.associate { trainingEnd ->
             trainingEnd.id to arrowShotDao.getForEnd(trainingEnd.id)
         }
-        return SessionDetailBundle(
+        return@withTransaction SessionDetailBundle(
             session = session,
             ends = ends,
             arrowsByEnd = arrowsByEnd,
@@ -112,7 +116,7 @@ class SessionRepository(
         )
     }
 
-    suspend fun createSession(input: SessionSetupInput): String {
+    suspend fun createSession(input: SessionSetupInput): String = database.withTransaction {
         val now = System.currentTimeMillis()
         val sessionId = UUID.randomUUID().toString()
         val previousSession = trainingSessionDao.getLatestForAthlete(input.athleteId)
@@ -149,16 +153,17 @@ class SessionRepository(
         )
         trainingSessionDao.upsert(session)
         trainingEndDao.upsert(firstEnd)
-        return sessionId
+        return@withTransaction sessionId
     }
 
     suspend fun updateCameraProfile(
         sessionId: String,
         cameraMode: String,
         cameraLensId: String?,
-    ) {
-        val session = trainingSessionDao.getById(sessionId) ?: return
-        if (session.cameraMode == cameraMode && session.cameraLensId == cameraLensId) return
+    ) = database.withTransaction {
+        val session = trainingSessionDao.getById(sessionId) ?: return@withTransaction
+        if (session.endedAt != null) return@withTransaction
+        if (session.cameraMode == cameraMode && session.cameraLensId == cameraLensId) return@withTransaction
         trainingSessionDao.upsert(
             session.copy(
                 cameraMode = cameraMode,
@@ -171,8 +176,9 @@ class SessionRepository(
     suspend fun updateCalibration(
         sessionId: String,
         calibration: SessionCalibrationInput,
-    ) {
-        val session = trainingSessionDao.getById(sessionId) ?: return
+    ) = database.withTransaction {
+        val session = trainingSessionDao.getById(sessionId) ?: return@withTransaction
+        if (session.endedAt != null) return@withTransaction
         trainingSessionDao.upsert(
             session.copy(
                 calibrationCenterXPx = calibration.centerXPx,
@@ -187,66 +193,19 @@ class SessionRepository(
         )
     }
 
-    suspend fun manualAddShot(sessionId: String): String? {
-        val bundle = getBundle(sessionId) ?: return null
-        if (bundle.arrows.size >= bundle.currentEnd.expectedArrowCount) return null
-
-        val nextIndex = bundle.arrows.size + 1
-        val now = System.currentTimeMillis()
-        val shotId = UUID.randomUUID().toString()
-        val xMm = (-6 + nextIndex * 2).toFloat()
-        val yMm = (nextIndex * 3 - 8).toFloat()
-        val score = calculateShotScore(
-            xMm = xMm,
-            yMm = yMm,
-            targetFaceCode = bundle.session.targetFaceCode,
-            arrowDiameterMm = bundle.session.arrowDiameterMm,
-        )
-        val relativeToSpot = relativeToSpotCenter(xMm, yMm, bundle.session.targetFaceCode)
-        val shot = ArrowShotEntity(
-            id = shotId,
-            endId = bundle.currentEnd.id,
-            arrowIndex = nextIndex,
-            detectedAt = now,
-            scoreValue = score.scoreValue,
-            isX = score.isX,
-            clockHour = clockHour(xMm, yMm, bundle.session.targetFaceCode),
-            angleDeg = angleDeg(relativeToSpot.xMm, relativeToSpot.yMm),
-            radiusMm = distance(relativeToSpot.xMm, relativeToSpot.yMm),
-            xMm = xMm,
-            yMm = yMm,
-            confidence = 0.72f,
-            autoScoreValue = score.scoreValue,
-            autoIsX = score.isX,
-            autoXMm = xMm,
-            autoYMm = yMm,
-            resultStatus = "REVIEW_REQUIRED",
-            inputMethod = "MANUAL_ADD",
-            announceText = "${clockHour(xMm, yMm, bundle.session.targetFaceCode)} o'clock, ${score.scoreValue}",
-        )
-        arrowShotDao.upsert(shot)
-        operationLogDao.insert(
-            OperationLogEntity(
-                id = UUID.randomUUID().toString(),
-                sessionId = sessionId,
-                endId = bundle.currentEnd.id,
-                arrowShotId = shotId,
-                operationType = "MANUAL_ADD",
-                createdAt = now,
-            ),
-        )
-        refreshEndAndSessionStats(sessionId)
-        return shotId
-    }
-
     suspend fun recordDetectedShot(
         sessionId: String,
         xNormalized: Float,
         yNormalized: Float,
         confidence: Float,
-    ): RecordedShotResult? {
-        val bundle = getBundle(sessionId) ?: return null
-        if (bundle.arrows.size >= bundle.currentEnd.expectedArrowCount) return null
+        endId: String,
+        eventId: String,
+        manual: Boolean = false,
+    ): RecordedShotResult? = database.withTransaction {
+        val bundle = getBundle(sessionId) ?: return@withTransaction null
+        if (bundle.currentEnd.id != endId || !bundle.can(SessionCore.APPEND)) return@withTransaction null
+        if (arrowShotDao.getById(eventId) != null) return@withTransaction null
+        require(xNormalized in -1f..1f && yNormalized in -1f..1f)
 
         val xMm = domainNormalizedToMm(xNormalized, bundle.session.targetFaceCode)
         val yMm = domainNormalizedToMm(yNormalized, bundle.session.targetFaceCode)
@@ -258,9 +217,10 @@ class SessionRepository(
             arrowDiameterMm = bundle.session.arrowDiameterMm,
         )
         val relativeToSpot = relativeToSpotCenter(xMm, yMm, bundle.session.targetFaceCode)
-        val nextIndex = bundle.arrows.size + 1
+        val nextIndex = (1..bundle.currentEnd.expectedArrowCount).first { i -> bundle.arrows.none { it.arrowIndex == i } }
         val now = System.currentTimeMillis()
-        val shotId = UUID.randomUUID().toString()
+        val shotId = eventId
+        val method = if (manual) "MANUAL_ADD" else "AUTO_DETECTED"
         val shot = ArrowShotEntity(
             id = shotId,
             endId = bundle.currentEnd.id,
@@ -279,7 +239,7 @@ class SessionRepository(
             autoXMm = xMm,
             autoYMm = yMm,
             resultStatus = "REVIEW_REQUIRED",
-            inputMethod = "AUTO_DETECTED",
+            inputMethod = method,
             announceText = "${clockHour(xMm, yMm, bundle.session.targetFaceCode)} o'clock, ${score.scoreValue}",
         )
         arrowShotDao.upsert(shot)
@@ -289,12 +249,12 @@ class SessionRepository(
                 sessionId = sessionId,
                 endId = bundle.currentEnd.id,
                 arrowShotId = shotId,
-                operationType = "AUTO_DETECTED",
+                operationType = method,
                 createdAt = now,
             ),
         )
         refreshEndAndSessionStats(sessionId)
-        return RecordedShotResult(
+        return@withTransaction RecordedShotResult(
             shotId = shotId,
             scoreValue = score.scoreValue,
             isX = score.isX,
@@ -305,9 +265,10 @@ class SessionRepository(
         )
     }
 
-    suspend fun deleteLastShot(sessionId: String): String? {
-        val bundle = getBundle(sessionId) ?: return null
-        val shot = bundle.arrows.lastOrNull() ?: return null
+    suspend fun deleteLastShot(sessionId: String, selected: String? = null): String? = database.withTransaction {
+        val bundle = getBundle(sessionId) ?: return@withTransaction null
+        if (!bundle.open) return@withTransaction null
+        val shot = bundle.arrows.lastOrNull { selected == null || it.id == selected } ?: return@withTransaction null
         val now = System.currentTimeMillis()
         arrowShotDao.upsert(
             shot.copy(
@@ -321,31 +282,32 @@ class SessionRepository(
                 sessionId = sessionId,
                 endId = bundle.currentEnd.id,
                 arrowShotId = shot.id,
-                operationType = "DELETE_LAST",
+                operationType = if (selected == null) "DELETE_LAST" else "REJECT",
                 createdAt = now,
             ),
         )
         refreshEndAndSessionStats(sessionId)
-        return shot.id
+        return@withTransaction shot.id
     }
 
-    suspend fun restoreDeletedShot(sessionId: String, shotId: String): Boolean {
-        val bundle = getBundle(sessionId) ?: return false
-        val shot = arrowShotDao.getById(shotId) ?: return false
+    suspend fun restoreDeletedShot(sessionId: String, shotId: String): Boolean = database.withTransaction {
+        val bundle = getBundle(sessionId) ?: return@withTransaction false
+        val shot = arrowShotDao.getById(shotId) ?: return@withTransaction false
+        if (!bundle.open) return@withTransaction false
         val index = com.autoarchery.app.domain.restoredArrowIndex(
             shot.isDeleted, shot.endId == bundle.currentEnd.id, bundle.currentEnd.status == "COMPLETED",
             bundle.currentEnd.expectedArrowCount, bundle.arrows.map { it.arrowIndex }, shot.arrowIndex,
-        ) ?: return false
+        ) ?: return@withTransaction false
         arrowShotDao.upsert(shot.copy(isDeleted = false, deletedAt = null, arrowIndex = index))
         operationLogDao.insert(OperationLogEntity(id = UUID.randomUUID().toString(), sessionId = sessionId,
             endId = shot.endId, arrowShotId = shot.id, operationType = "UNDO_DELETE", createdAt = System.currentTimeMillis()))
         refreshEndAndSessionStats(sessionId)
-        return true
+        return@withTransaction true
     }
 
-    suspend fun clearCurrentEndShots(sessionId: String) {
-        val bundle = getBundle(sessionId) ?: return
-        if (bundle.arrows.isEmpty()) return
+    suspend fun clearCurrentEndShots(sessionId: String) = database.withTransaction {
+        val bundle = getBundle(sessionId) ?: return@withTransaction
+        if (!bundle.open || bundle.arrows.isEmpty()) return@withTransaction
         val now = System.currentTimeMillis()
         bundle.arrows.forEach { shot ->
             arrowShotDao.upsert(
@@ -367,16 +329,17 @@ class SessionRepository(
         refreshEndAndSessionStats(sessionId)
     }
 
-    suspend fun updateShotStatus(shotId: String, status: String, isEdited: Boolean = false) {
-        val shot = arrowShotDao.getById(shotId) ?: return
+    suspend fun updateShotStatus(shotId: String, status: String, isEdited: Boolean = false) = database.withTransaction {
+        val shot = arrowShotDao.getById(shotId) ?: return@withTransaction
+        if (!editable(shot)) return@withTransaction
         arrowShotDao.upsert(
             shot.copy(
                 resultStatus = status,
                 isManuallyCorrected = shot.isManuallyCorrected || isEdited,
-                confirmedAt = if (status == "CONFIRMED" || status == "CORRECTED") System.currentTimeMillis() else shot.confirmedAt,
+                confirmedAt = if (status == "CONFIRMED" || status == "CORRECTED") System.currentTimeMillis() else null,
             ),
         )
-        val end = trainingEndDao.getById(shot.endId) ?: return
+        val end = trainingEndDao.getById(shot.endId) ?: return@withTransaction
         refreshEndAndSessionStats(end.sessionId)
     }
 
@@ -384,10 +347,11 @@ class SessionRepository(
         shotId: String,
         correctedXMm: Float,
         correctedYMm: Float,
-    ) {
-        val shot = arrowShotDao.getById(shotId) ?: return
-        val end = trainingEndDao.getById(shot.endId) ?: return
-        val session = trainingSessionDao.getById(end.sessionId) ?: return
+    ) = database.withTransaction {
+        val shot = arrowShotDao.getById(shotId) ?: return@withTransaction
+        if (!editable(shot)) return@withTransaction
+        val end = trainingEndDao.getById(shot.endId) ?: return@withTransaction
+        val session = trainingSessionDao.getById(end.sessionId) ?: return@withTransaction
         val now = System.currentTimeMillis()
         val correctedResult = calculateShotCorrection(
             xMm = correctedXMm,
@@ -424,34 +388,25 @@ class SessionRepository(
         refreshEndAndSessionStats(session.id)
     }
 
-    suspend fun confirmHighConfidenceShots(sessionId: String) {
-        val bundle = getBundle(sessionId) ?: return
-        val now = System.currentTimeMillis()
-        bundle.arrows
-            .filter { it.resultStatus == "REVIEW_REQUIRED" && it.confidence >= 0.7f }
-            .forEach { shot ->
-                arrowShotDao.upsert(
-                    shot.copy(
-                        resultStatus = "CONFIRMED",
-                        confirmedAt = now,
-                    ),
-                )
-            }
+    private val SessionBundle.open: Boolean
+        get() = session.endedAt == null && currentEnd.status == "ACTIVE"
 
-        operationLogDao.insert(
-            OperationLogEntity(
-                id = UUID.randomUUID().toString(),
-                sessionId = sessionId,
-                endId = bundle.currentEnd.id,
-                operationType = "CONFIRM_ALL_HIGH_CONFIDENCE",
-                createdAt = now,
-            ),
-        )
-        refreshEndAndSessionStats(sessionId)
+    private val ArrowShotEntity.approved: Boolean
+        get() = resultStatus == "CONFIRMED" || resultStatus == "CORRECTED"
+
+    private fun SessionBundle.can(action: Int) = open && SessionCore.allowed(
+        arrows.size, currentEnd.expectedArrowCount, arrows.count { !it.approved }, action)
+
+    private suspend fun editable(shot: ArrowShotEntity): Boolean {
+        if (shot.isDeleted) return false
+        val end = trainingEndDao.getById(shot.endId) ?: return false
+        val bundle = getBundle(end.sessionId) ?: return false
+        return bundle.open && bundle.currentEnd.id == shot.endId
     }
 
-    suspend fun confirmCurrentEnd(sessionId: String) {
-        val bundle = getBundle(sessionId) ?: return
+    suspend fun confirmCurrentEnd(sessionId: String, endId: String, early: Boolean = false): Boolean = database.withTransaction {
+        val bundle = getBundle(sessionId) ?: return@withTransaction false
+        if (bundle.currentEnd.id != endId || !bundle.can(if (early) SessionCore.CLOSE_EARLY else SessionCore.CLOSE)) return@withTransaction false
         val now = System.currentTimeMillis()
         trainingEndDao.upsert(
             bundle.currentEnd.copy(
@@ -477,19 +432,23 @@ class SessionRepository(
             ),
         )
         refreshEndAndSessionStats(sessionId)
+        return@withTransaction true
     }
 
     private suspend fun refreshEndAndSessionStats(sessionId: String) {
         val bundle = getBundle(sessionId) ?: return
-        val subtotal = bundle.arrows.sumOf { it.effectiveScoreValue }
-        val tenCount = bundle.arrows.count { it.effectiveScoreValue == 10 }
-        val xCount = bundle.arrows.count { it.effectiveIsX }
-        val endMetrics = computeEndMetrics(bundle.arrows, bundle.session.targetFaceCode)
+        val confirmed = bundle.arrows.filter { it.approved }
+        val packed = confirmed.fold(0L) { bits, row ->
+            val flags = if (row.effectiveIsX) 48 else 32
+            (bits shl 8) or (row.effectiveScoreValue or flags).toLong()
+        }
+        val totals = SessionCore.totals(packed)
+        val endMetrics = computeEndMetrics(confirmed, bundle.session.targetFaceCode)
         val updatedEnd = bundle.currentEnd.copy(
-            detectedArrowCount = bundle.arrows.size,
-            subtotalScore = subtotal,
-            tenCount = tenCount,
-            xCount = xCount,
+            detectedArrowCount = confirmed.size,
+            subtotalScore = totals and 255,
+            tenCount = (totals ushr 16) and 255,
+            xCount = (totals ushr 24) and 255,
             groupCtcMm = endMetrics.groupCtcMm,
             accuracyOffsetMm = endMetrics.accuracyOffsetMm,
             precisionMeanRadiusMm = endMetrics.precisionMeanRadiusMm,

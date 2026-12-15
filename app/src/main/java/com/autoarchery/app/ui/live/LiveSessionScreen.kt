@@ -126,7 +126,7 @@ fun LiveSessionRoute(
         onManualAdd = viewModel::manualAddShot,
         onDeleteLast = viewModel::deleteLastShot,
         onReanalyze = viewModel::reanalyzeSelectedShot,
-        onConfirmHighConfidence = viewModel::confirmHighConfidenceShots,
+        onRejectSelected = viewModel::rejectSelected,
         onConfirmEnd = viewModel::confirmCurrentEnd,
         onArmRecognition = viewModel::armRecognition,
         onResetCalibration = viewModel::resetCalibration,
@@ -168,7 +168,7 @@ private fun LiveSessionScreen(
     onManualAdd: () -> Unit,
     onDeleteLast: () -> Unit,
     onReanalyze: () -> Unit,
-    onConfirmHighConfidence: () -> Unit,
+    onRejectSelected: () -> Unit,
     onConfirmEnd: () -> Unit,
     onArmRecognition: () -> Unit,
     onResetCalibration: () -> Unit,
@@ -205,6 +205,16 @@ private fun LiveSessionScreen(
     val configuration = LocalConfiguration.current
     val useDialogForSessionSetup = configuration.screenWidthDp > configuration.screenHeightDp
 
+    var earlyClose by rememberSaveable(uiState.endId) { mutableStateOf(false) }
+    val closeEnd: () -> Unit = {
+        if (uiState.shots.size in (1 until uiState.arrowsPerEnd) && uiState.pendingCount == 0) earlyClose = true
+        else onConfirmEnd()
+    }
+    if (earlyClose) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { earlyClose = false }, title = { Text(stringResource(R.string.early_close)) },
+        confirmButton = { Button(onClick = { earlyClose = false; onConfirmEnd() }) { Text(stringResource(R.string.confirm_end)) } },
+        dismissButton = { OutlinedButton(onClick = { earlyClose = false }) { Text(stringResource(R.string.cancel)) } },
+    )
     var destructiveAction by rememberSaveable(uiState.sessionId) { mutableStateOf<String?>(null) }
     if (destructiveAction != null) {
         androidx.compose.material3.AlertDialog(
@@ -236,7 +246,9 @@ private fun LiveSessionScreen(
                 onOpenMetrics = { uiState.sessionId?.let(onOpenMetrics) },
                 onOpenSettings = onOpenSettings,
             )
+            uiState.errorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             val hint = when {
+                uiState.shots.size >= uiState.arrowsPerEnd -> R.string.round_full
                 uiState.sessionId == null -> R.string.step_create
                 uiState.calibrationState == CalibrationState.NotReady -> R.string.step_camera
                 uiState.calibrationState == CalibrationState.NeedsCalibration -> R.string.step_calibrate
@@ -272,7 +284,7 @@ private fun LiveSessionScreen(
                         onIncreaseDigitalZoom = onIncreaseDigitalZoom,
                         onDecreaseDigitalZoom = onDecreaseDigitalZoom,
                         onClearCurrentEnd = { destructiveAction = "clear" },
-                        onNextRound = onConfirmEnd,
+                        onNextRound = closeEnd,
                         onZoomRatioApplied = onZoomRatioApplied,
                         onCameraReadyChanged = onCameraReadyChanged,
                         onCameraProfileResolved = onCameraProfileResolved,
@@ -291,8 +303,8 @@ private fun LiveSessionScreen(
                         onManualAdd = onManualAdd,
                         onDeleteLast = onDeleteLast,
                         onReanalyze = onReanalyze,
-                        onConfirmHighConfidence = onConfirmHighConfidence,
-                        onConfirmEnd = onConfirmEnd,
+                        onRejectSelected = onRejectSelected,
+                        onConfirmEnd = closeEnd,
                         isWideLayout = true,
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
@@ -310,7 +322,7 @@ private fun LiveSessionScreen(
                         onIncreaseDigitalZoom = onIncreaseDigitalZoom,
                         onDecreaseDigitalZoom = onDecreaseDigitalZoom,
                         onClearCurrentEnd = { destructiveAction = "clear" },
-                        onNextRound = onConfirmEnd,
+                        onNextRound = closeEnd,
                         onZoomRatioApplied = onZoomRatioApplied,
                         onCameraReadyChanged = onCameraReadyChanged,
                         onCameraProfileResolved = onCameraProfileResolved,
@@ -329,8 +341,8 @@ private fun LiveSessionScreen(
                         onManualAdd = onManualAdd,
                         onDeleteLast = onDeleteLast,
                         onReanalyze = onReanalyze,
-                        onConfirmHighConfidence = onConfirmHighConfidence,
-                        onConfirmEnd = onConfirmEnd,
+                        onRejectSelected = onRejectSelected,
+                        onConfirmEnd = closeEnd,
                         isWideLayout = false,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -604,7 +616,7 @@ private fun CameraPanel(
                             sessionId = uiState.sessionId,
                             targetFaceCode = uiState.targetFaceCode,
                             knownShotCount = uiState.shots.size,
-                            isPaused = uiState.isPaused || uiState.sessionId == null || !uiState.isRecognitionArmed,
+                            isPaused = uiState.blockInput || uiState.sessionId == null || !uiState.isRecognitionArmed,
                             zoomRatio = uiState.zoomRatio,
                             analysisResetToken = uiState.analysisResetToken,
                             onCameraReadyChanged = onCameraReadyChanged,
@@ -641,7 +653,7 @@ private fun CameraPanel(
                         sessionId = uiState.sessionId,
                         targetFaceCode = uiState.targetFaceCode,
                         knownShotCount = uiState.shots.size,
-                        isPaused = uiState.isPaused || uiState.sessionId == null || !uiState.isRecognitionArmed,
+                        isPaused = uiState.blockInput || uiState.sessionId == null || !uiState.isRecognitionArmed,
                         zoomRatio = uiState.zoomRatio,
                         analysisResetToken = uiState.analysisResetToken,
                         onCameraReadyChanged = onCameraReadyChanged,
@@ -898,7 +910,7 @@ private fun TargetReviewPanel(
     onManualAdd: () -> Unit,
     onDeleteLast: () -> Unit,
     onReanalyze: () -> Unit,
-    onConfirmHighConfidence: () -> Unit,
+    onRejectSelected: () -> Unit,
     onConfirmEnd: () -> Unit,
     isWideLayout: Boolean,
     modifier: Modifier = Modifier,
@@ -969,7 +981,7 @@ private fun TargetReviewPanel(
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(stringResource(R.string.shot_list), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 if (uiState.filteredShots.isEmpty()) {
-                    Text(stringResource(R.string.loading))
+                    Text(stringResource(if (uiState.isLoading) R.string.loading else R.string.no_match))
                 } else {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
@@ -1015,7 +1027,7 @@ private fun TargetReviewPanel(
             ) {
                 CompactOutlinedActionButton(
                     label = stringResource(R.string.manual_add),
-                    enabled = uiState.sessionId != null,
+                    enabled = uiState.sessionId != null && uiState.shots.size < uiState.arrowsPerEnd,
                     onClick = onManualAdd,
                 )
                 CompactOutlinedActionButton(
@@ -1029,9 +1041,9 @@ private fun TargetReviewPanel(
                     onClick = onReanalyze,
                 )
                 CompactOutlinedActionButton(
-                    label = stringResource(R.string.confirm_high_confidence),
-                    enabled = uiState.sessionId != null,
-                    onClick = onConfirmHighConfidence,
+                    label = stringResource(R.string.reject_entry),
+                    enabled = uiState.selectedShot != null,
+                    onClick = onRejectSelected,
                 )
             }
         }
@@ -1098,7 +1110,10 @@ private fun DigitalTargetCard(
             }
             Canvas(modifier = canvasModifier) {
                 val targetLayout = targetLayout(size.width, size.height)
-                val displayedMarkers = markers.map { marker ->
+                val draftMarker = adjustmentDraft?.takeIf { it.id.startsWith("draft-") }?.let {
+                    com.autoarchery.app.ui.model.ShotMarkerUi(it.id,it.xNormalized,it.yNormalized,it.status)
+                }
+                val displayedMarkers = (markers + listOfNotNull(draftMarker)).map { marker ->
                     if (adjustmentDraft != null && marker.id == adjustmentDraft.id) {
                         marker.copy(
                             xNormalized = adjustmentDraft.xNormalized,
@@ -1467,7 +1482,7 @@ private fun ShotRow(
             }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(stringResource(when (shot.status) { com.autoarchery.app.ui.model.ShotStatus.Pending -> R.string.status_pending; com.autoarchery.app.ui.model.ShotStatus.Confirmed -> R.string.status_confirmed; com.autoarchery.app.ui.model.ShotStatus.Edited -> R.string.shot_edited; com.autoarchery.app.ui.model.ShotStatus.LowConfidence -> R.string.status_low }))
-                Text(stringResource(if (shot.isEdited) R.string.shot_edited else R.string.shot_auto))
+                Text(stringResource(if (shot.isManual) R.string.manual_source else R.string.shot_auto))
             }
         }
     }

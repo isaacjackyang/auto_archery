@@ -18,7 +18,7 @@ class AutoArcheryApplication : Application() {
             applicationContext,
             AutoArcheryDatabase::class.java,
             "auto-archery.db",
-        ).fallbackToDestructiveMigration(dropAllTables = true).build()
+        ).addMigrations(Migrations.from1, Migrations.from2).build()
     }
 
     val appContainer: AppContainer by lazy {

@@ -30,7 +30,7 @@ import com.autoarchery.app.data.local.entity.TrainingSessionEntity
         SessionExportEntity::class,
         AppPreferenceEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class AutoArcheryDatabase : RoomDatabase() {

@@ -17,7 +17,7 @@
     <string name="replay_tts">Replay TTS</string>
     <string name="manual_add">Manual Add</string>
     <string name="delete_last">Delete Last</string>
-    <string name="reanalyze_selected">Reanalyze Selected</string>
+    <string name="reanalyze_selected">Return to review</string>
     <string name="pause_auto">Pause Auto</string>
     <string name="resume_auto">Resume Auto</string>
     <string name="confirm_high_confidence">Confirm High Confidence</string>
@@ -163,4 +163,11 @@
     <string name="group_summary">CTC %1$s mm · Accuracy %2$s mm</string>
     <string name="metric_arrow">Round %1$d #%2$d · %3$d points · %4$d o\'clock</string>
     <string name="detection_record_failed">Recording did not complete. Detection is paused; check this round before resuming.</string>
+    <string name="reject_entry">Reject selected</string>
+    <string name="provisional">Provisional %1$d. Please review.</string>
+    <string name="round_blocked">Review all entries before closing a nonempty round.</string>
+    <string name="manual_source">Manual</string>
+    <string name="round_full">Round full · Review, then close</string>
+    <string name="early_close">Close this round early?</string>
+    <string name="no_match">No matching entries</string>
 </resources>

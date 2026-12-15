@@ -36,7 +36,11 @@ data class LiveSessionUiState(
     val isSessionSetupVisible: Boolean,
     val sessionSetup: SessionSetupUi,
     val errorMessage: String?,
+    val endId: String? = null,
+    val finished: Boolean = false,
 ) {
+    val blockInput: Boolean
+        get() = finished || isPaused || isSessionSetupVisible || isAdjustSheetVisible || shots.size >= arrowsPerEnd
     val currentEndLabel: String
         get() = "End $currentEndIndex/$totalEnds"
 
@@ -88,6 +92,7 @@ data class ShotRowUi(
     val yNormalized: Float,
     val status: ShotStatus,
     val isEdited: Boolean,
+    val isManual: Boolean = false,
 )
 
 data class ShotMarkerUi(

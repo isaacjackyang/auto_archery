@@ -13,6 +13,7 @@ class AppContainer(
     val preferenceRepository = PreferenceRepository(database.appPreferenceDao())
     val athleteRepository = AthleteRepository(database.athleteDao())
     val sessionRepository = SessionRepository(
+        database = database,
         trainingSessionDao = database.trainingSessionDao(),
         trainingEndDao = database.trainingEndDao(),
         arrowShotDao = database.arrowShotDao(),

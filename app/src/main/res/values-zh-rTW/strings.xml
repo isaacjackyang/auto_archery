@@ -17,7 +17,7 @@
     <string name="replay_tts">重新播報</string>
     <string name="manual_add">手動新增箭</string>
     <string name="delete_last">刪除上一箭</string>
-    <string name="reanalyze_selected">重判選中箭</string>
+    <string name="reanalyze_selected">退回待確認</string>
     <string name="pause_auto">暫停自動判定</string>
     <string name="resume_auto">恢復自動判定</string>
     <string name="confirm_high_confidence">確認高信心箭</string>
@@ -163,4 +163,11 @@
     <string name="group_summary">CTC %1$s 毫米 · 偏心 %2$s 毫米</string>
     <string name="metric_arrow">第 %1$d 局 #%2$d · %3$d 分 · %4$d 點鐘方向</string>
     <string name="detection_record_failed">箭點未完成記錄，辨識已暫停；請確認當局資料後再恢復。</string>
+    <string name="reject_entry">移除選中紀錄</string>
+    <string name="provisional">暫計 %1$d 分，請確認</string>
+    <string name="round_blocked">請先複查所有紀錄，空局無法結算。</string>
+    <string name="manual_source">手動新增</string>
+    <string name="round_full">本局已滿，請複查並結算</string>
+    <string name="early_close">確定提早結束本局？</string>
+    <string name="no_match">沒有符合條件的紀錄</string>
 </resources>

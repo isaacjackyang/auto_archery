@@ -6,7 +6,6 @@ import androidx.lifecycle.viewModelScope
 import com.autoarchery.app.AutoArcheryApplication
 import com.autoarchery.app.R
 import com.autoarchery.app.data.local.entity.ArrowShotEntity
-import com.autoarchery.app.data.repository.RecordedShotResult
 import com.autoarchery.app.data.repository.SessionCalibrationInput
 import com.autoarchery.app.data.repository.SessionSetupInput
 import com.autoarchery.app.domain.clockHour
@@ -47,10 +46,22 @@ class LiveSessionViewModel(
     private val _uiState = MutableStateFlow(defaultState())
     val uiState: StateFlow<LiveSessionUiState> = _uiState.asStateFlow()
 
+    private var requestNumber = 0
     private var boundRouteSessionId: String = ACTIVE_SESSION_ROUTE
     private var isCameraReady: Boolean = false
     private var isRecordingDetection: Boolean = false
     private var resolvedCameraProfile: ResolvedCameraProfile? = null
+
+    private fun launchAction(action: suspend () -> Unit) {
+        viewModelScope.launch {
+            try { action() }
+            catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+            catch (failure: Exception) {
+                _uiState.value = _uiState.value.copy(isLoading = false, isPaused = true,
+                    errorMessage = getApplication<Application>().getString(R.string.detection_record_failed))
+            }
+        }
+    }
 
     fun bindSession(sessionId: String) {
         if (boundRouteSessionId == sessionId && (_uiState.value.sessionId != null || _uiState.value.isSessionSetupVisible)) {
@@ -85,8 +96,18 @@ class LiveSessionViewModel(
 
     fun saveAdjustments() {
         val adjustmentDraft = _uiState.value.adjustmentDraft ?: return
-        viewModelScope.launch {
-            sessionRepository.applyShotCorrection(
+        val state = _uiState.value
+        val sessionId = state.sessionId ?: return
+        val endId = state.endId ?: return
+        if (!adjustmentDraft.isDirty) return
+        launchAction {
+            if (adjustmentDraft.id.startsWith("draft-")) {
+                if (sessionRepository.recordDetectedShot(sessionId, adjustmentDraft.xNormalized,
+                    adjustmentDraft.yNormalized, 0f, endId, adjustmentDraft.id.removePrefix("draft-"), true) == null) {
+                    _uiState.value = _uiState.value.copy(errorMessage = getApplication<Application>().getString(R.string.detection_record_failed))
+                    return@launchAction
+                }
+            } else sessionRepository.applyShotCorrection(
                 shotId = adjustmentDraft.id,
                 correctedXMm = adjustmentDraft.xMm,
                 correctedYMm = adjustmentDraft.yMm,
@@ -95,7 +116,7 @@ class LiveSessionViewModel(
                 isAdjustSheetVisible = false,
                 adjustmentDraft = null,
             )
-            refresh(preselectedShotId = adjustmentDraft.id)
+            refresh(preselectedShotId = adjustmentDraft.id.removePrefix("draft-"))
         }
     }
 
@@ -125,7 +146,7 @@ class LiveSessionViewModel(
 
     fun confirmSelectedShot() {
         val selectedShotId = _uiState.value.selectedShotId ?: return
-        viewModelScope.launch {
+        launchAction {
             sessionRepository.updateShotStatus(selectedShotId, status = "CONFIRMED")
             refresh(preselectedShotId = selectedShotId)
         }
@@ -133,7 +154,7 @@ class LiveSessionViewModel(
 
     fun replaySelectedShot() {
         val selectedShot = _uiState.value.selectedShot ?: return
-        viewModelScope.launch {
+        launchAction {
             speakShot(
                 scoreValue = selectedShot.scoreValue,
                 isX = selectedShot.isX,
@@ -177,7 +198,7 @@ class LiveSessionViewModel(
             zoomLabel = formatZoomLabel(profile, nextZoomRatio),
         )
         val sessionId = _uiState.value.sessionId ?: return
-        viewModelScope.launch {
+        launchAction {
             sessionRepository.updateCameraProfile(
                 sessionId = sessionId,
                 cameraMode = profile.cameraMode,
@@ -197,7 +218,7 @@ class LiveSessionViewModel(
                 calibrationState = CalibrationState.Calibrated,
             ),
         )
-        viewModelScope.launch {
+        launchAction {
             sessionRepository.updateCalibration(
                 sessionId = sessionId,
                 calibration = SessionCalibrationInput(
@@ -213,21 +234,24 @@ class LiveSessionViewModel(
     }
 
     fun onShotDetected(result: DetectedShotResult) {
-        viewModelScope.launch {
+        val source = _uiState.value
+        launchAction {
             val sessionId = _uiState.value.sessionId
-            if (sessionId == null || sessionId != result.sourceSessionId || !result.isCurrent() ||
-                _uiState.value.isPaused || !_uiState.value.isRecognitionArmed || isRecordingDetection) {
+            if (source.endId == null || source.endId != _uiState.value.endId || source.blockInput || sessionId == null || sessionId != result.sourceSessionId || !result.isCurrent() ||
+                _uiState.value.blockInput || !_uiState.value.isRecognitionArmed || isRecordingDetection) {
                 result.acknowledge(false)
-                return@launch
+                return@launchAction
             }
             isRecordingDetection = true
             var committed = false
             try {
-                val recorded = sessionRepository.recordDetectedShot(sessionId, result.xNormalized, result.yNormalized, result.confidence)
+                val recorded = sessionRepository.recordDetectedShot(sessionId, result.xNormalized, result.yNormalized, result.confidence, source.endId, result.eventId)
                 if (recorded != null) {
                     committed = true
                     refresh(preselectedShotId = recorded.shotId)
-                    speakShot(recorded)
+                    val pref = preferenceRepository.getPreference()
+                    speechCoordinator.speak(getApplication<Application>().getString(R.string.provisional, recorded.scoreValue),
+                        if (pref.ttsFollowDisplayLanguage) pref.displayLanguage else DEFAULT_TTS_LANGUAGE)
                 }
             } catch (error: Exception) {
                 if (error is kotlinx.coroutines.CancellationException) throw error
@@ -243,7 +267,8 @@ class LiveSessionViewModel(
     }
 
     fun togglePaused() {
-        _uiState.value = _uiState.value.copy(isPaused = !_uiState.value.isPaused)
+        val state = _uiState.value
+        _uiState.value = state.copy(isPaused = !state.isPaused, errorMessage = null)
     }
 
     fun increaseDigitalZoom() {
@@ -305,10 +330,21 @@ class LiveSessionViewModel(
     }
 
     fun manualAddShot() {
-        val sessionId = _uiState.value.sessionId ?: return
-        viewModelScope.launch {
-            val createdShotId = sessionRepository.manualAddShot(sessionId)
-            refresh(preselectedShotId = createdShotId)
+        val state = _uiState.value
+        if (state.sessionId == null || state.finished || state.shots.size >= state.arrowsPerEnd) return
+        val id = "draft-" + java.util.UUID.randomUUID()
+        val draft = ShotAdjustmentUi(id, getApplication<Application>().getString(R.string.manual_add),
+            0f,0f,0f,0f,0,"—","—",ShotStatus.Pending,false)
+        _uiState.value = state.copy(isAdjustSheetVisible = true, adjustmentDraft = draft).recalculate()
+    }
+
+    fun rejectSelected() {
+        val state = _uiState.value
+        val id = state.selectedShotId ?: return
+        val session = state.sessionId ?: return
+        launchAction {
+            deletedShot.value = sessionRepository.deleteLastShot(session, id)
+            refresh()
         }
     }
 
@@ -316,7 +352,7 @@ class LiveSessionViewModel(
 
     fun undoDelete(shotId: String) {
         val sessionId = _uiState.value.sessionId ?: return
-        viewModelScope.launch {
+        launchAction {
             val restored = sessionRepository.restoreDeletedShot(sessionId, shotId)
             deletedShot.value = null
             refresh()
@@ -326,7 +362,7 @@ class LiveSessionViewModel(
 
     fun deleteLastShot() {
         val sessionId = _uiState.value.sessionId ?: return
-        viewModelScope.launch {
+        launchAction {
             deletedShot.value = sessionRepository.deleteLastShot(sessionId)
             refresh()
         }
@@ -334,7 +370,7 @@ class LiveSessionViewModel(
 
     fun clearCurrentEndShots() {
         val sessionId = _uiState.value.sessionId ?: return
-        viewModelScope.launch {
+        launchAction {
             sessionRepository.clearCurrentEndShots(sessionId)
             refresh()
         }
@@ -342,24 +378,22 @@ class LiveSessionViewModel(
 
     fun reanalyzeSelectedShot() {
         val selectedShotId = _uiState.value.selectedShotId ?: return
-        viewModelScope.launch {
+        launchAction {
             sessionRepository.updateShotStatus(selectedShotId, status = "REVIEW_REQUIRED")
             refresh(preselectedShotId = selectedShotId)
         }
     }
 
-    fun confirmHighConfidenceShots() {
-        val sessionId = _uiState.value.sessionId ?: return
-        viewModelScope.launch {
-            sessionRepository.confirmHighConfidenceShots(sessionId)
-            refresh()
-        }
-    }
-
     fun confirmCurrentEnd() {
-        val sessionId = _uiState.value.sessionId ?: return
-        viewModelScope.launch {
-            sessionRepository.confirmCurrentEnd(sessionId)
+        val state = _uiState.value
+        val sessionId = state.sessionId ?: return
+        val end = state.endId ?: return
+        launchAction {
+            if (!sessionRepository.confirmCurrentEnd(sessionId, end, early = state.shots.size < state.arrowsPerEnd)) {
+                _uiState.value = _uiState.value.copy(errorMessage = getApplication<Application>().getString(R.string.round_blocked))
+                return@launchAction
+            }
+            _uiState.value = _uiState.value.copy(isPaused = false)
             val nextState = if (isCameraReady) CalibrationState.NeedsCalibration else CalibrationState.NotReady
             _uiState.value = _uiState.value.copy(
                 calibrationState = nextState,
@@ -380,12 +414,9 @@ class LiveSessionViewModel(
         if (!isCameraReady || _uiState.value.sessionId == null || _uiState.value.calibrationState != CalibrationState.Calibrated) return
         _uiState.value = _uiState.value.copy(
             isRecognitionArmed = true,
-            recognitionLabel = recognitionLabel(
-                isCameraReady = isCameraReady,
-                isArmed = true,
-                calibrationState = _uiState.value.calibrationState,
-            ),
-            analysisResetToken = _uiState.value.analysisResetToken + 1,
+            isPaused = false,
+            errorMessage = null,
+            recognitionLabel = recognitionLabel(true, true, CalibrationState.Calibrated),
         )
     }
 
@@ -441,8 +472,8 @@ class LiveSessionViewModel(
     fun createSession() {
         val setup = _uiState.value.sessionSetup
         val athleteId = setup.selectedAthleteId ?: return
-        viewModelScope.launch {
-            val athlete = athleteRepository.getById(athleteId) ?: return@launch
+        launchAction {
+            val athlete = athleteRepository.getById(athleteId) ?: return@launchAction
             val sessionId = sessionRepository.createSession(
                 SessionSetupInput(
                     athleteId = athlete.id,
@@ -458,6 +489,8 @@ class LiveSessionViewModel(
             val calibrationState = if (isCameraReady) CalibrationState.NeedsCalibration else CalibrationState.NotReady
             _uiState.value = _uiState.value.copy(
                 isSessionSetupVisible = false,
+                isPaused = false,
+                reviewFilter = ReviewFilter.All,
                 isRecognitionArmed = false,
                 recognitionLabel = recognitionLabel(
                     isCameraReady = isCameraReady,
@@ -475,7 +508,8 @@ class LiveSessionViewModel(
     fun refreshLanguage() { refresh() }
 
     private fun refresh(preselectedShotId: String? = _uiState.value.selectedShotId) {
-        viewModelScope.launch {
+        val ticket = ++requestNumber
+        launchAction {
             _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null)
             runCatching {
                 ensureSeedData()
@@ -489,6 +523,7 @@ class LiveSessionViewModel(
                     sessionRepository.getSession(boundRouteSessionId)
                 }
 
+                if (ticket != requestNumber) return@launchAction
                 if (session == null) {
                     val calibrationState = if (isCameraReady) CalibrationState.NeedsCalibration else CalibrationState.NotReady
                     val currentState = _uiState.value
@@ -518,10 +553,11 @@ class LiveSessionViewModel(
                             canCreate = selectedAthleteId != null,
                         ),
                     )
-                    return@launch
+                    return@launchAction
                 }
 
-                val bundle = sessionRepository.getBundle(session.id) ?: return@launch
+                val bundle = sessionRepository.getBundle(session.id) ?: error("Missing round")
+                if (ticket != requestNumber) return@launchAction
                 val mappedShots = bundle.arrows.map { shot ->
                     val status = mapShotStatus(shot.resultStatus, shot.confidence, shot.isManuallyCorrected)
                     val effectiveXMm = shot.effectiveXMm
@@ -542,6 +578,7 @@ class LiveSessionViewModel(
                         yNormalized = mmToNormalized(effectiveYMm, session.targetFaceCode),
                         status = status,
                         isEdited = shot.isManuallyCorrected,
+                        isManual = shot.inputMethod == "MANUAL_ADD",
                     )
                 }
                 val mappedMarkers = bundle.arrows.map { shot ->
@@ -573,6 +610,8 @@ class LiveSessionViewModel(
                     targetFaceCode = session.targetFaceCode,
                     arrowDiameterMm = session.arrowDiameterMm,
                     currentEndIndex = bundle.currentEnd.endIndex,
+                    endId = bundle.currentEnd.id,
+                    finished = session.endedAt != null,
                     totalEnds = endsCount,
                     currentArrowIndex = bundle.arrows.size + 1,
                     arrowsPerEnd = bundle.currentEnd.expectedArrowCount,
@@ -618,14 +657,6 @@ class LiveSessionViewModel(
         }
     }
 
-    private suspend fun speakShot(recordedShot: RecordedShotResult) {
-        speakShot(
-            scoreValue = recordedShot.scoreValue,
-            isX = recordedShot.isX,
-            clockHour = recordedShot.clockHour,
-        )
-    }
-
     private suspend fun speakShot(
         scoreValue: Int,
         isX: Boolean,
@@ -652,28 +683,33 @@ class LiveSessionViewModel(
 
     private fun mapShotStatus(resultStatus: String, confidence: Float, isEdited: Boolean): ShotStatus =
         when {
-            isEdited || resultStatus == "CORRECTED" -> ShotStatus.Edited
+            resultStatus == "CORRECTED" || (isEdited && resultStatus == "CONFIRMED") -> ShotStatus.Edited
             resultStatus == "CONFIRMED" -> ShotStatus.Confirmed
             confidence < 0.7f -> ShotStatus.LowConfidence
             else -> ShotStatus.Pending
         }
 
     private fun LiveSessionUiState.recalculate(): LiveSessionUiState {
-        val pending = shots.count { it.status == ShotStatus.Pending }
+        val pending = shots.count { it.status == ShotStatus.Pending || it.status == ShotStatus.LowConfidence }
         val lowConfidence = shots.count { it.status == ShotStatus.LowConfidence }
         val filteredShots = shots.filterBy(reviewFilter)
         val filteredMarkers = markers
             .filterMarkers(reviewFilter)
             .withDraftPreview(adjustmentDraft)
-        val selectedShot = shots.firstOrNull { it.id == selectedShotId }
+        val selectedShot = filteredShots.firstOrNull { it.id == selectedShotId } ?: filteredShots.lastOrNull()
         val previewDraft = adjustmentDraft?.takeIf { it.id == selectedShotId }
 
         return copy(
+            selectedShotId = selectedShot?.id,
             pendingCount = pending,
             lowConfidenceCount = lowConfidence,
             filteredShots = filteredShots,
             filteredMarkers = filteredMarkers,
-            selectedShot = selectedShot?.let { shot ->
+            selectedShot = if (adjustmentDraft != null && adjustmentDraft.id.startsWith("draft-")) {
+                val d = adjustmentDraft
+                SelectedShotUi(d.id,d.label,d.previewScoreValue,d.previewScoreLabel.contains("X"),
+                    d.previewScoreLabel,d.previewClockLabel,d.previewClockLabel,d.xMm,d.yMm,d.xNormalized,d.yNormalized)
+            } else selectedShot?.let { shot ->
                 if (previewDraft != null) {
                     SelectedShotUi(
                         id = shot.id,
@@ -711,14 +747,14 @@ class LiveSessionViewModel(
     private fun List<ShotRowUi>.filterBy(filter: ReviewFilter): List<ShotRowUi> =
         when (filter) {
             ReviewFilter.All -> this
-            ReviewFilter.PendingOnly -> filter { it.status == ShotStatus.Pending }
+            ReviewFilter.PendingOnly -> filter { it.status == ShotStatus.Pending || it.status == ShotStatus.LowConfidence }
             ReviewFilter.LowConfidenceOnly -> filter { it.status == ShotStatus.LowConfidence }
         }
 
     private fun List<ShotMarkerUi>.filterMarkers(filter: ReviewFilter): List<ShotMarkerUi> =
         when (filter) {
             ReviewFilter.All -> this
-            ReviewFilter.PendingOnly -> filter { it.status == ShotStatus.Pending }
+            ReviewFilter.PendingOnly -> filter { it.status == ShotStatus.Pending || it.status == ShotStatus.LowConfidence }
             ReviewFilter.LowConfidenceOnly -> filter { it.status == ShotStatus.LowConfidence }
         }
 
