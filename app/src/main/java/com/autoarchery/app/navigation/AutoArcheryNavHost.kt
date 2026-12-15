@@ -25,6 +25,7 @@ fun AutoArcheryNavHost(
                 onOpenMetrics = { selectedSessionId ->
                     navController.navigate(AppDestination.SessionMetrics.route(selectedSessionId))
                 },
+                onOpenProfile = { navController.navigate("history/" + (it ?: "default")) },
                 onOpenSettings = { navController.navigate(AppDestination.Settings.routePattern) },
             )
         }
@@ -37,8 +38,10 @@ fun AutoArcheryNavHost(
             )
         }
 
-        composable("history") {
+        composable("history/{athlete}") { entry ->
             com.autoarchery.app.ui.metrics.HistoryScreen(
+                initial = entry.arguments?.getString("athlete") ?: "default",
+                manage = { navController.navigate(AppDestination.Settings.routePattern) },
                 back = { navController.popBackStack() },
                 detail = { navController.navigate(AppDestination.SessionMetrics.route(it)) },
                 resume = { id ->
@@ -50,7 +53,8 @@ fun AutoArcheryNavHost(
         }
         composable(AppDestination.Settings.routePattern) {
             SettingsRoute(
-                history = {navController.navigate("history")},
+                history = {navController.navigate("history/all")},
+                profile = {navController.navigate("history/$it")},
                 detail = {navController.navigate(AppDestination.SessionMetrics.route(it))},
                 onNavigateBack = { navController.popBackStack() },
             )

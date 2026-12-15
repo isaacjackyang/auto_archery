@@ -87,16 +87,30 @@ class CoreIntegrationTest {
         val same = List(4) { async(Dispatchers.Default) { append("same") } }.awaitAll()
         assertEquals(1,same.count { it!=null })
         assertEquals(0,repo.getSession(id)!!.totalScore)
+        assertTrue(db.arrowShotDao().approvedForSessions(listOf(id)).isEmpty())
         assertFalse(repo.confirmCurrentEnd(id,end,true))
         repo.updateShotStatus("same","CONFIRMED")
         assertEquals(10,repo.getSession(id)!!.totalScore)
+        assertEquals("same", db.arrowShotDao().approvedForSessions(listOf(id)).single().id)
+        assertTrue(db.arrowShotDao().approvedForSessions(listOf("other")).isEmpty())
         repo.deleteLastShot(id,"same")
+        assertTrue(db.arrowShotDao().approvedForSessions(listOf(id)).isEmpty())
         assertEquals(0,repo.getSession(id)!!.totalScore)
         assertTrue(repo.restoreDeletedShot(id,"same"))
         assertFalse(repo.confirmCurrentEnd(id,end))
         assertTrue(repo.confirmCurrentEnd(id,end,true))
         assertNull(append("late"))
         assertFalse(repo.confirmCurrentEnd(id,end,true))
+    }
+
+    @Test fun profilesPersistIndependently() = runBlocking {
+        val athletes = AthleteRepository(db.athleteDao())
+        val first = athletes.addAthlete("Jamie", "first")
+        val second = athletes.addAthlete("Jamie", "second")
+        athletes.updateProfile(first.id, "Taylor", "changed")
+        assertEquals("Taylor", athletes.getById(first.id)?.displayName)
+        assertEquals("changed", athletes.getById(first.id)?.notes)
+        assertEquals("second", athletes.getById(second.id)?.notes)
     }
 
     @Test fun failedLogRollsBackInsert() = runBlocking {

@@ -15,6 +15,7 @@ import java.text.DateFormat
 import java.util.Date
 
 data class SettingsUiState(
+    val draftNotes: String = "",
     val editingId: String? = null,
     val defaultAthleteName: String,
     val athletes: List<AthleteItemUi>,
@@ -31,6 +32,7 @@ data class SettingsUiState(
 data class AthleteItemUi(
     val id: String,
     val name: String,
+    val notes: String,
     val status: String,
     val isDefault: Boolean,
 )
@@ -108,7 +110,7 @@ class SettingsViewModel(
     }
 
     fun edit(item: AthleteItemUi) {
-        _uiState.value = _uiState.value.copy(editingId = item.id, draftAthleteName = item.name, isAddAthleteDialogVisible = true)
+        _uiState.value = _uiState.value.copy(editingId = item.id, draftNotes = item.notes, draftAthleteName = item.name, isAddAthleteDialogVisible = true)
     }
 
     fun toggle(item: AthleteItemUi) = savePreference {
@@ -117,7 +119,7 @@ class SettingsViewModel(
 
     fun openAddAthleteDialog() {
         _uiState.value = _uiState.value.copy(
-            editingId = null,
+            editingId = null, draftNotes = "",
             isAddAthleteDialogVisible = true,
             draftAthleteName = "",
             errorMessage = null,
@@ -135,7 +137,12 @@ class SettingsViewModel(
         _uiState.value = _uiState.value.copy(draftAthleteName = name)
     }
 
+    fun updateDraftNotes(value: String) {
+        _uiState.value = _uiState.value.copy(draftNotes = value.take(500))
+    }
+
     fun saveAthlete() {
+        val notes = _uiState.value.draftNotes.trim().ifEmpty { null }
         if (_uiState.value.isLoading) return
         val draftName = _uiState.value.draftAthleteName.trim()
         if (draftName.isBlank()) {
@@ -145,7 +152,7 @@ class SettingsViewModel(
         _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null)
         viewModelScope.launch {
             try {
-                val athlete = _uiState.value.editingId?.let { athleteRepository.rename(it,draftName) } ?: athleteRepository.addAthlete(draftName)
+                val athlete = _uiState.value.editingId?.let { athleteRepository.updateProfile(it,draftName,notes) } ?: athleteRepository.addAthlete(draftName,notes)
                 val preference = preferenceRepository.getPreference()
                 if (preference.defaultAthleteId == null) {
                     preferenceRepository.setDefaultAthlete(athlete.id)
@@ -182,6 +189,7 @@ class SettingsViewModel(
                         AthleteItemUi(
                             id = athlete.id,
                             name = athlete.displayName,
+                            notes = athlete.notes.orEmpty(),
                             status = athlete.status,
                             isDefault = athlete.id == preference.defaultAthleteId,
                         )

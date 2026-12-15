@@ -89,6 +89,7 @@ import java.util.Locale
 fun LiveSessionRoute(
     sessionId: String,
     onOpenMetrics: (String) -> Unit,
+    onOpenProfile: (String?) -> Unit,
     onOpenSettings: () -> Unit,
     viewModel: LiveSessionViewModel = viewModel(),
 ) {
@@ -117,6 +118,9 @@ fun LiveSessionRoute(
         snackbar = snackbar,
         uiState = uiState,
         onOpenMetrics = onOpenMetrics,
+        onOpenProfile = {
+            onOpenProfile(if (uiState.isSessionSetupVisible) uiState.sessionSetup.selectedAthleteId else uiState.athleteId)
+        },
         onOpenSettings = onOpenSettings,
         onSelectShot = viewModel::selectShot,
         onAdjustSelected = viewModel::openAdjustSheet,
@@ -161,6 +165,7 @@ private fun LiveSessionScreen(
     snackbar: androidx.compose.material3.SnackbarHostState,
     uiState: LiveSessionUiState,
     onOpenMetrics: (String) -> Unit,
+    onOpenProfile: () -> Unit,
     onOpenSettings: () -> Unit,
     onSelectShot: (String) -> Unit,
     onAdjustSelected: () -> Unit,
@@ -260,6 +265,7 @@ private fun LiveSessionScreen(
                 hasSession = uiState.sessionId != null,
                 onOpenSessionSetup = onOpenSessionSetup,
                 onOpenMetrics = { uiState.sessionId?.let(onOpenMetrics) },
+                onOpenProfile = onOpenProfile,
                 onOpenSettings = onOpenSettings,
             )
             uiState.errorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -492,6 +498,7 @@ private fun LiveSessionScreen(
                 ) {
                     SessionSetupSheet(
                         onSettings = { onDismissSessionSetup(); onOpenSettings() },
+                        onProfile = { onDismissSessionSetup(); onOpenProfile() },
                         setup = uiState.sessionSetup.copy(canCreate = !uiState.isLoading && uiState.sessionSetup.canCreate),
                         onAthleteSelected = onSetupAthleteChanged,
                         onDistanceSelected = onSetupDistanceChanged,
@@ -510,6 +517,7 @@ private fun LiveSessionScreen(
             ) {
                 SessionSetupSheet(
                     onSettings = { onDismissSessionSetup(); onOpenSettings() },
+                    onProfile = { onDismissSessionSetup(); onOpenProfile() },
                     setup = uiState.sessionSetup.copy(canCreate = !uiState.isLoading && uiState.sessionSetup.canCreate),
                     onAthleteSelected = onSetupAthleteChanged,
                     onDistanceSelected = onSetupDistanceChanged,
@@ -530,6 +538,7 @@ private fun CompactSessionHeader(
     hasSession: Boolean,
     onOpenSessionSetup: () -> Unit,
     onOpenMetrics: () -> Unit,
+    onOpenProfile: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     Surface(
@@ -567,6 +576,10 @@ private fun CompactSessionHeader(
                         onClick = onOpenMetrics,
                     )
                 }
+                CompactHeaderAction(
+                    label = stringResource(R.string.profile),
+                    onClick = onOpenProfile,
+                )
                 CompactHeaderAction(
                     label = stringResource(R.string.open_settings),
                     onClick = onOpenSettings,
@@ -1366,6 +1379,7 @@ private fun ShotRow(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SessionSetupSheet(
+    onProfile: () -> Unit,
     onSettings: () -> Unit,
     setup: SessionSetupUi,
     onAthleteSelected: (String) -> Unit,
@@ -1395,6 +1409,7 @@ private fun SessionSetupSheet(
         Text(stringResource(R.string.session_setup_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         FlowRow(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(stringResource(R.string.select_athlete), modifier = Modifier.padding(vertical = 12.dp), fontWeight = FontWeight.SemiBold)
+            androidx.compose.material3.TextButton(onClick = onProfile) { Text(stringResource(R.string.profile)) }
             androidx.compose.material3.TextButton(onClick = onSettings) { Text(stringResource(R.string.player_manage)) }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

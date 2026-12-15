@@ -27,11 +27,12 @@ class AthleteRepository(
         return athlete
     }
 
-    suspend fun addAthlete(name: String): AthleteProfileEntity {
+    suspend fun addAthlete(name: String, notes: String? = null): AthleteProfileEntity {
         val now = System.currentTimeMillis()
         val athlete = AthleteProfileEntity(
             id = UUID.randomUUID().toString(),
             displayName = name.trim(),
+            notes = notes,
             createdAt = now,
             updatedAt = now,
         )
@@ -39,9 +40,9 @@ class AthleteRepository(
         return athlete
     }
 
-    suspend fun rename(id: String, name: String): AthleteProfileEntity {
+    suspend fun updateProfile(id: String, name: String, notes: String?): AthleteProfileEntity {
         val athlete = requireNotNull(athleteDao.getById(id))
-        val updated = athlete.copy(displayName=name.trim(), updatedAt=System.currentTimeMillis())
+        val updated = athlete.copy(displayName=name.trim(), notes=notes, updatedAt=System.currentTimeMillis())
         athleteDao.upsert(updated)
         return updated
     }

@@ -627,6 +627,7 @@ class LiveSessionViewModel(
                 val currentState = _uiState.value
                 _uiState.value = currentState.copy(
                     sessionId = session.id,
+                    athleteId = session.athleteId,
                     sessionTitle = session.title,
                     athleteName = activeAthlete?.displayName ?: session.athleteName.orEmpty(),
                     targetFaceCode = session.targetFaceCode,
