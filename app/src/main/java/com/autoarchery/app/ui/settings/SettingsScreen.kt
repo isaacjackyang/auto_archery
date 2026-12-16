@@ -1,5 +1,8 @@
 package com.autoarchery.app.ui.settings
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.LinearProgressIndicator
@@ -37,6 +40,9 @@ import com.autoarchery.app.R
 
 @Composable
 fun SettingsRoute(
+    history: () -> Unit,
+    profile: (String) -> Unit,
+    detail: (String) -> Unit,
     onNavigateBack: () -> Unit,
     viewModel: SettingsViewModel = viewModel(),
 ) {
@@ -45,10 +51,14 @@ fun SettingsRoute(
     androidx.compose.runtime.LaunchedEffect(localeTag) { viewModel.refreshLanguage() }
 
     SettingsScreen(
+        history = history, profile = profile, detail = detail,
+        onDraftNotes = viewModel::updateDraftNotes,
         uiState = uiState,
         onNavigateBack = onNavigateBack,
         onSelectLanguage = viewModel::selectLanguage,
         onToggleTtsFollowDisplayLanguage = viewModel::toggleTtsFollowDisplayLanguage,
+        onEdit = viewModel::edit,
+        onToggle = viewModel::toggle,
         onSetDefaultAthlete = viewModel::setDefaultAthlete,
         onOpenAddAthleteDialog = viewModel::openAddAthleteDialog,
         onDismissAddAthleteDialog = viewModel::dismissAddAthleteDialog,
@@ -57,24 +67,31 @@ fun SettingsRoute(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun SettingsScreen(
+    history: () -> Unit,
+    profile: (String) -> Unit,
+    detail: (String) -> Unit,
     uiState: SettingsUiState,
     onNavigateBack: () -> Unit,
     onSelectLanguage: (LanguageOptionUi) -> Unit,
     onToggleTtsFollowDisplayLanguage: (Boolean) -> Unit,
+    onEdit: (AthleteItemUi) -> Unit,
+    onToggle: (AthleteItemUi) -> Unit,
     onSetDefaultAthlete: (String) -> Unit,
     onOpenAddAthleteDialog: () -> Unit,
     onDismissAddAthleteDialog: () -> Unit,
     onDraftAthleteNameChanged: (String) -> Unit,
     onSaveAthlete: () -> Unit,
+    onDraftNotes: (String) -> Unit,
 ) {
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.settings_title)) },
                 actions = {
+                    TextButton(onClick=history) { Text(stringResource(R.string.all_records)) }
                     TextButton(onClick = onNavigateBack) {
                         Text(stringResource(R.string.close))
                     }
@@ -112,7 +129,7 @@ private fun SettingsScreen(
                                 FilterChip(
                                     selected = athlete.isDefault,
                                     onClick = { onSetDefaultAthlete(athlete.id) },
-                                    enabled = !uiState.isLoading,
+                                    enabled = !uiState.isLoading && athlete.status == "ACTIVE",
                                     label = {
                                         Text(
                                             if (athlete.isDefault) {
@@ -123,6 +140,13 @@ private fun SettingsScreen(
                                         )
                                     },
                                 )
+                            }
+                            androidx.compose.foundation.layout.FlowRow {
+                                TextButton(onClick = { profile(athlete.id) }) { Text(stringResource(R.string.profile)) }
+                                TextButton(onClick = { onEdit(athlete) }) { Text(stringResource(R.string.edit_name)) }
+                                if (!athlete.isDefault) TextButton(onClick = { onToggle(athlete) }) {
+                                    Text(stringResource(if (athlete.status == "ACTIVE") R.string.disable_athlete else R.string.enable_athlete))
+                                }
                             }
                         }
                         OutlinedButton(onClick = onOpenAddAthleteDialog, enabled = !uiState.isLoading, modifier = Modifier.fillMaxWidth()) {
@@ -158,6 +182,17 @@ private fun SettingsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            val context = androidx.compose.ui.platform.LocalContext.current
+                            val prefs = context.getSharedPreferences("speech",0)
+                            val enabled = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(prefs.getBoolean("enabled",true)) }
+                            Text(stringResource(R.string.voice_enabled), modifier = Modifier.weight(1f))
+                            Switch(checked = enabled.value, onCheckedChange = {
+                                enabled.value = it
+                                prefs.edit().putBoolean("enabled",it).apply()
+                                if (!it) (context.applicationContext as com.autoarchery.app.AutoArcheryApplication).appContainer.speechCoordinator.stop()
+                            })
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(stringResource(R.string.tts_follow_display_language), modifier = Modifier.weight(1f).padding(end = 16.dp))
                             Switch(
                                 checked = uiState.ttsFollowDisplayLanguage,
@@ -177,7 +212,7 @@ private fun SettingsScreen(
                             Text(stringResource(R.string.no_training_records))
                         } else {
                             uiState.recentSessions.forEach { session ->
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Column(Modifier.fillMaxWidth().clickable { detail(session.id) }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(session.title, fontWeight = FontWeight.SemiBold)
                                     Text(session.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Text(session.scoreSummary, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
@@ -202,8 +237,9 @@ private fun SettingsScreen(
     if (uiState.isAddAthleteDialogVisible) {
         AlertDialog(
             onDismissRequest = onDismissAddAthleteDialog,
-            title = { Text(stringResource(R.string.add_athlete)) },
+            title = { Text(stringResource(if (uiState.editingId == null) R.string.add_athlete else R.string.edit_name)) },
             text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(
                     value = uiState.draftAthleteName,
                     onValueChange = onDraftAthleteNameChanged,
@@ -214,6 +250,15 @@ private fun SettingsScreen(
                     isError = uiState.errorMessage != null,
                     supportingText = { uiState.errorMessage?.let { Text(it) } },
                 )
+                OutlinedTextField(
+                    value = uiState.draftNotes,
+                    onValueChange = onDraftNotes,
+                    label = { Text(stringResource(R.string.profile_notes)) },
+                    modifier = Modifier.fillMaxWidth(),
+                    maxLines = 4,
+                    enabled = !uiState.isLoading,
+                )
+                }
             },
             confirmButton = {
                 TextButton(

@@ -7,6 +7,12 @@ import com.autoarchery.app.data.local.entity.ArrowShotEntity
 
 @Dao
 interface ArrowShotDao {
+    @Query("""SELECT a.* FROM arrow_shot a JOIN training_end e ON a.end_id = e.id
+        WHERE e.session_id IN (:sessionIds) AND a.is_deleted = 0
+        AND a.result_status IN ('CONFIRMED', 'CORRECTED')
+        ORDER BY a.detected_at""")
+    suspend fun approvedForSessions(sessionIds: List<String>): List<ArrowShotEntity>
+
     @Query("SELECT * FROM arrow_shot WHERE id = :shotId LIMIT 1")
     suspend fun getById(shotId: String): ArrowShotEntity?
 

@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 
 data class MetricsUiState(
+    val snapshot: com.autoarchery.app.data.repository.SessionDetailBundle? = null,
     val athleteName: String,
     val sessionTitle: String,
     val trainingGoal: String,
@@ -70,6 +71,19 @@ class MetricsViewModel(
         refresh()
     }
 
+    fun addNote(end:String?,entry:String?,text:String) {
+        val id = _uiState.value.snapshot?.session?.id ?: return
+        viewModelScope.launch {
+            try {
+                sessionRepository.addNote(id,end,entry,text)
+                refresh()
+            } catch(e:Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                _uiState.value = _uiState.value.copy(errorMessage=getApplication<Application>().getString(com.autoarchery.app.R.string.settings_save_error))
+            }
+        }
+    }
+
     fun refreshLanguage() { refresh() }
 
     private fun refresh() {
@@ -90,6 +104,7 @@ class MetricsViewModel(
                 val comparison = detail.comparisonSession?.takeIf { it.distanceM == detail.session.distanceM && it.targetFaceCode == detail.session.targetFaceCode }
 
                 _uiState.value = MetricsUiState(
+                    snapshot = detail,
                     athleteName = detail.session.athleteName.orEmpty(),
                     sessionTitle = detail.session.title,
                     trainingGoal = detail.session.trainingGoal.orEmpty(),
@@ -107,7 +122,7 @@ class MetricsViewModel(
                     comparisonDetails = buildComparisonDetails(detail.session.totalScore, detail.session.avgScore, comparison?.totalScore, comparison?.avgScore),
                     sessionSummary = getApplication<Application>().getString(com.autoarchery.app.R.string.metric_overview, detail.session.distanceM, targetFaceLabel(detail.session.targetFaceCode), detail.session.totalScore, detail.session.totalArrows, formatValue(detail.session.avgScore)),
                     endSummaries = visibleEnds.map { end ->
-                        getApplication<Application>().getString(com.autoarchery.app.R.string.metric_end, end.endIndex, end.subtotalScore, formatValue(end.groupCtcMm), formatValue(end.accuracyOffsetMm))
+                        getApplication<Application>().getString(com.autoarchery.app.R.string.metric_end, end.endIndex, end.subtotalScore, formatValue(end.groupCtcMm), formatValue(end.accuracyOffsetMm)) + "\nX ${end.xCount}   ·   10 × ${end.tenCount}   ·   Cpk X/Y ${formatValue(end.cpkX)} / ${formatValue(end.cpkY)}"
                     },
                     arrowRows = visibleEnds.flatMap { end ->
                         detail.arrowsByEnd[end.id].orEmpty().map { arrow ->
@@ -118,7 +133,13 @@ class MetricsViewModel(
                             )
                         }
                     },
-                    notes = detail.notes.map { note -> note.noteText }.ifEmpty { listOf(getApplication<Application>().getString(com.autoarchery.app.R.string.metric_text_2)) },
+                    notes = detail.notes.map { note ->
+                        val end = detail.ends.firstOrNull { it.id == note.endId }
+                        val row = detail.arrowsByEnd[note.endId]?.firstOrNull { it.id == note.arrowShotId }
+                        val prefix = if (end==null) getApplication<Application>().getString(com.autoarchery.app.R.string.note_scope)
+                            else "#" + end.endIndex + (row?.let { " / " + it.arrowIndex } ?: "")
+                        prefix + "  ·  " + note.noteText
+                    }.ifEmpty { listOf(getApplication<Application>().getString(com.autoarchery.app.R.string.metric_text_2)) },
                     isLoading = false,
                     errorMessage = null,
                 )
@@ -165,9 +186,9 @@ class MetricsViewModel(
 
     private fun statusLabel(arrow: ArrowShotEntity): String =
         when {
-            arrow.isManuallyCorrected || arrow.resultStatus == "CORRECTED" -> getApplication<Application>().getString(com.autoarchery.app.R.string.metric_text_5)
+            arrow.resultStatus == "CORRECTED" -> getApplication<Application>().getString(com.autoarchery.app.R.string.metric_text_5)
             arrow.resultStatus == "CONFIRMED" -> getApplication<Application>().getString(com.autoarchery.app.R.string.metric_text_6)
-            else -> getApplication<Application>().getString(com.autoarchery.app.R.string.metric_text_7)
+            else -> getApplication<Application>().getString(com.autoarchery.app.R.string.review_unconfirmed)
         }
 
     private val ArrowShotEntity.effectiveScoreValue: Int

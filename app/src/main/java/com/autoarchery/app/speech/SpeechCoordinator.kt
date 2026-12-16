@@ -17,7 +17,7 @@ class SpeechCoordinator(
     private var isReady: Boolean = false
 
     @Volatile
-    private var currentLocale: Locale = Locale.TRADITIONAL_CHINESE
+    private var currentLocale: Locale? = null
 
     override fun onInit(status: Int) {
         isReady = status == TextToSpeech.SUCCESS
@@ -30,6 +30,7 @@ class SpeechCoordinator(
     }
 
     fun speak(text: String, languageCode: String) {
+        if (!applicationContext.getSharedPreferences("speech",0).getBoolean("enabled",true)) return
         val locale = resolveLocale(languageCode)
         if (!isReady) {
             pendingQueue.add(text to locale)

@@ -36,7 +36,13 @@ data class LiveSessionUiState(
     val isSessionSetupVisible: Boolean,
     val sessionSetup: SessionSetupUi,
     val errorMessage: String?,
+    val endId: String? = null,
+    val finished: Boolean = false,
+    val confirmedTotal: Int = 0,
+    val athleteId: String? = null,
 ) {
+    val blockInput: Boolean
+        get() = finished || isPaused || isSessionSetupVisible || isAdjustSheetVisible || shots.size >= arrowsPerEnd
     val currentEndLabel: String
         get() = "End $currentEndIndex/$totalEnds"
 
@@ -52,6 +58,9 @@ data class SessionSetupUi(
     val selectedTargetFace: String,
     val trainingGoal: String,
     val canCreate: Boolean,
+    val location: String = "",
+    val tags: String = "",
+    val conditions: String = "",
 )
 
 data class AthleteChoiceUi(
@@ -88,6 +97,7 @@ data class ShotRowUi(
     val yNormalized: Float,
     val status: ShotStatus,
     val isEdited: Boolean,
+    val isManual: Boolean = false,
 )
 
 data class ShotMarkerUi(

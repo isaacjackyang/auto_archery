@@ -1,6 +1,8 @@
 package com.autoarchery.app.ui.live
 
 import android.Manifest
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.unit.dp
 import android.content.Context
 import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
@@ -108,6 +110,7 @@ fun CameraPreviewSurface(
     DisposableEffect(hasPermission, lifecycleOwner) {
         val cameraExecutor: ExecutorService = Executors.newSingleThreadExecutor()
         var isDisposed = false
+        var release: (() -> Unit)? = null
 
         if (hasPermission) {
             previewView.post {
@@ -116,6 +119,7 @@ fun CameraPreviewSurface(
                     val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
                     cameraProviderFuture.addListener(
                         {
+                            if (isDisposed) return@addListener
                             runCatching {
                                 val cameraProvider = cameraProviderFuture.get()
                                 val (cameraSelector, profile) = resolveCameraSelection(cameraProvider)
@@ -137,6 +141,7 @@ fun CameraPreviewSurface(
                                     preview,
                                     analysis,
                                 )
+                                release = { analysis.clearAnalyzer(); cameraProvider.unbind(preview, analysis) }
                                 boundCamera = camera
                                 bindError = null
                                 latestOnCameraProfileResolved(profile)
@@ -161,6 +166,7 @@ fun CameraPreviewSurface(
         }
         onDispose {
             isDisposed = true
+            release?.invoke()
             boundCamera = null
             latestOnCameraReadyChanged(false)
             cameraExecutor.shutdown()
@@ -168,7 +174,7 @@ fun CameraPreviewSurface(
     }
 
     if (hasPermission) {
-        Box(modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainerLowest)) {
+        Box(modifier = modifier.heightIn(min = 240.dp).background(MaterialTheme.colorScheme.surfaceContainerLowest)) {
             AndroidView(
                 factory = { previewView },
                 modifier = Modifier.fillMaxSize(),
@@ -185,13 +191,10 @@ fun CameraPreviewSurface(
             }
         }
     } else {
-        Box(
-            modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest),
-            contentAlignment = Alignment.Center,
-        ) {
-            androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(stringResource(R.string.camera_permission_hint))
-                Button(onClick = { cameraPermissionLauncher.launch(Manifest.permission.CAMERA) }) {
+        androidx.compose.foundation.layout.Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(stringResource(R.string.no_camera_note), style = MaterialTheme.typography.bodyMedium)
+            androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.FilledTonalButton(onClick = { cameraPermissionLauncher.launch(Manifest.permission.CAMERA) }) {
                     Text(stringResource(R.string.grant_camera_access))
                 }
                 androidx.compose.material3.TextButton(onClick = {

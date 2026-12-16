@@ -8,6 +8,9 @@ import com.autoarchery.app.data.local.entity.AthleteProfileEntity
 @Dao
 interface AthleteDao {
     @Query("SELECT * FROM athlete_profile ORDER BY display_name ASC")
+    fun observeAll(): kotlinx.coroutines.flow.Flow<List<AthleteProfileEntity>>
+
+    @Query("SELECT * FROM athlete_profile ORDER BY display_name ASC")
     suspend fun getAll(): List<AthleteProfileEntity>
 
     @Query("SELECT * FROM athlete_profile WHERE id = :athleteId LIMIT 1")

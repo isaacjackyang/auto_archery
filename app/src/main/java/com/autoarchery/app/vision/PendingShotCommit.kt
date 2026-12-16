@@ -3,7 +3,7 @@ package com.autoarchery.app.vision
 import java.util.concurrent.atomic.AtomicInteger
 
 /** One immutable frame per emitted event. A stale callback can only complete its own event. */
-internal class PendingShotCommit(frame: FloatArray, val count: Int) {
+internal class PendingShotCommit(frame: FloatArray, val count: Int, val x: Float = 0f, val y: Float = 0f, val timestamp: Long = 0L) {
     val frame = frame.copyOf()
     private val result = AtomicInteger(0)
     val accepted: Boolean? get() = when (result.get()) { 1 -> true; 2 -> false; else -> null }

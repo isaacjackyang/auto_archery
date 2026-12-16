@@ -33,6 +33,7 @@ data class DetectedShotResult(
     val yNormalized: Float,
     val confidence: Float,
     val acknowledge: (Boolean) -> Unit = {},
+    val eventId: String = java.util.UUID.randomUUID().toString(),
     val sourceSessionId: String? = null,
     val isCurrent: () -> Boolean = { true },
 )
@@ -57,6 +58,8 @@ class TargetVisionAnalyzer : ImageAnalysis.Analyzer {
     var onShotDetected: ((DetectedShotResult) -> Unit)? = null
 
     @Volatile var targetFaceCode: String = "FACE_122CM"
+    private val history = com.autoarchery.app.domain.EventHistory()
+    internal var clockMs: () -> Long = { System.nanoTime() / 1_000_000 }
     private var commit: PendingShotCommit? = null
     private var lastGeometry: String? = null
     private var lastFrame: FloatArray? = null
@@ -109,6 +112,7 @@ class TargetVisionAnalyzer : ImageAnalysis.Analyzer {
                 val accepted = pending.accepted ?: return
                 commit = null
                 if (!accepted) return // retain the pre-shot baseline; UI pauses on rejection
+                history.accept(pending.x, pending.y, pending.timestamp)
                 baselineState = captureBaseline(pending.frame, pending.count + 1)
                 pendingCandidate = null
             }
@@ -162,7 +166,15 @@ class TargetVisionAnalyzer : ImageAnalysis.Analyzer {
             pendingCandidate = stableCandidate
 
             if (stableCandidate.stableFrames >= 3) {
-                val pending = PendingShotCommit(normalizedFrame, knownShotCount)
+                val now = clockMs()
+                if (history.repeated(stableCandidate.xNormalized, stableCandidate.yNormalized, now)) {
+                    // An acknowledged observation changed again. Consume its frame without an insert.
+                    baselineState = captureBaseline(normalizedFrame, knownShotCount)
+                    pendingCandidate = null
+                    return
+                }
+                val pending = PendingShotCommit(normalizedFrame, knownShotCount,
+                    stableCandidate.xNormalized, stableCandidate.yNormalized, now)
                 commit = pending
                 pendingCandidate = null
                 val emittedToken = analysisResetToken
@@ -188,6 +200,7 @@ class TargetVisionAnalyzer : ImageAnalysis.Analyzer {
         lastKnownShotCount = knownShotCount
         frameCounter = 0
         commit = null
+        history.clear()
         lastFrame = null
         stableSceneFrames = 0
         calibration = null
